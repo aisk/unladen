@@ -45,6 +45,16 @@ public struct Profile: Hashable, Sendable {
     /// thinking (Gemini 2.5 Pro refuses a budget of 0): thinking switched
     /// off, and a smaller budget, are sent as this one.
     public var minimumThinkingBudget: Int?
+    /// When the model refuses to have its thinking switched off: a request
+    /// that asks so is sent without the switch, at the lowest level.
+    public var thinkingStaysOn: ThinkingStaysOn?
+    /// The model takes `temperature` or `top_p`, not both (Claude 4.5 and
+    /// 4.6): `top_p` is dropped beside a temperature.
+    public var temperatureOrTopP: Bool?
+    /// The model takes Anthropic's `thinking.display`, and leaves its
+    /// thinking out of the reply unless asked for a summary: a client of
+    /// another protocol is sent one.
+    public var anthropicThinkingDisplay: Bool?
 
     /// The Chat spelling of the output-token limit.
     public var maxTokensField: MaxTokensField?
@@ -111,6 +121,9 @@ public struct Profile: Hashable, Sendable {
         effortLevels: [String]? = nil,
         effortBudgets: [String: Int]? = nil,
         minimumThinkingBudget: Int? = nil,
+        thinkingStaysOn: ThinkingStaysOn? = nil,
+        temperatureOrTopP: Bool? = nil,
+        anthropicThinkingDisplay: Bool? = nil,
         maxTokensField: MaxTokensField? = nil,
         strictUnknownFields: Bool? = nil,
         chatCacheControl: Bool? = nil,
@@ -135,6 +148,9 @@ public struct Profile: Hashable, Sendable {
         self.effortLevels = effortLevels
         self.effortBudgets = effortBudgets
         self.minimumThinkingBudget = minimumThinkingBudget
+        self.thinkingStaysOn = thinkingStaysOn
+        self.temperatureOrTopP = temperatureOrTopP
+        self.anthropicThinkingDisplay = anthropicThinkingDisplay
         self.maxTokensField = maxTokensField
         self.strictUnknownFields = strictUnknownFields
         self.chatCacheControl = chatCacheControl
@@ -167,6 +183,9 @@ public struct Profile: Hashable, Sendable {
             effortLevels: effortLevels ?? base.effortLevels,
             effortBudgets: effortBudgets ?? base.effortBudgets,
             minimumThinkingBudget: minimumThinkingBudget ?? base.minimumThinkingBudget,
+            thinkingStaysOn: thinkingStaysOn ?? base.thinkingStaysOn,
+            temperatureOrTopP: temperatureOrTopP ?? base.temperatureOrTopP,
+            anthropicThinkingDisplay: anthropicThinkingDisplay ?? base.anthropicThinkingDisplay,
             maxTokensField: maxTokensField ?? base.maxTokensField,
             strictUnknownFields: strictUnknownFields ?? base.strictUnknownFields,
             chatCacheControl: chatCacheControl ?? base.chatCacheControl,
@@ -232,6 +251,13 @@ public enum ReasoningControl: String, Hashable, Sendable {
     /// The model reasons but takes no control (or none at all): reasoning
     /// settings are dropped with a warning.
     case uncontrolled
+}
+
+/// When a model refuses `thinking: disabled`.
+public enum ThinkingStaysOn: String, Hashable, Sendable {
+    case always
+    /// Only at an effort above `high`.
+    case aboveHigh
 }
 
 /// The Chat Completions spelling of the output-token limit.

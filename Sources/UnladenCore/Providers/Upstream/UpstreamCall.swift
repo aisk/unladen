@@ -190,6 +190,7 @@ public struct UpstreamHTTPError: Error, Hashable, Sendable, CustomStringConverti
             encoded = AnthropicMessagesCodec.buildRequest(request, options: AnthropicRequestOptions(
                 defaultMaxTokens: maxTokens, trustedReasoningOrigins: endpoint.trustedOrigins, acceptsUnsignedThinking: unsigned,
                 maxTokensCap: profile.maxOutputTokens,
+                thinkingDisplay: profile.anthropicThinkingDisplay == true,
             ))
             suffix = "/v1/messages"
         case .gemini:

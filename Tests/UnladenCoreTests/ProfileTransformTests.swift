@@ -150,8 +150,8 @@ private func isSynthetic(_ part: WirePart) -> Bool {
     }
 
     @Test func anthropicThinkingDropsTemperatureAndTopK() throws {
-        let profile = try ProviderRegistry.builtIn.resolve("anthropic/claude-sonnet-4-5").profile
-        var request = WireRequest(model: "claude-sonnet-4-5", messages: [user("hi")])
+        let profile = try ProviderRegistry.builtIn.resolve("anthropic/claude-sonnet-4-0").profile
+        var request = WireRequest(model: "claude-sonnet-4-0", messages: [user("hi")])
         request.temperature = 0.5
         request.topK = 40
         request.topP = 0.95

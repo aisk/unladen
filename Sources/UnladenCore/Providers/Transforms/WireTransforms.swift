@@ -459,6 +459,14 @@
                 }
             }
             clamp()
+            if reasoning.enabled == false, let stays = profile.thinkingStaysOn {
+                let aboveHigh = reasoning.effort.map { ["xhigh", "max"].contains($0) } ?? false
+                if stays == .always || aboveHigh {
+                    reasoning.enabled = nil
+                    if reasoning.effort == nil, let lowest = profile.effortLevels?.first(where: { $0 != "none" }) { reasoning.effort = lowest }
+                    warnings.append(WireWarning(.adjusted, "this model cannot stop thinking; the switch is left out", path: path))
+                }
+            }
             // A model that takes levels and has no `none` cannot stop
             // thinking: its lowest level is the nearest.
             if profile.reasoningControl == .thinkingLevel, reasoning.enabled == false, reasoning.effort == nil,
@@ -591,6 +599,10 @@
         var unsupported = profile.unsupportedParameters ?? []
         if profile.supportsTemperature == false { unsupported.insert(.temperature) }
         if reasoningActive(request) { unsupported.formUnion(profile.unsupportedParametersWhileReasoning ?? []) }
+        if profile.temperatureOrTopP == true, request.temperature != nil, request.topP != nil, !unsupported.contains(.temperature) {
+            request.topP = nil
+            warnings.append(WireWarning(.unsupportedByModel, "this model does not accept `top_p` beside `temperature`", path: "top_p"))
+        }
         for parameter in SamplingParameter.allCases where unsupported.contains(parameter) {
             var present = false
             switch parameter {

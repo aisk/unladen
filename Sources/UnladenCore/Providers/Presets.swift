@@ -89,27 +89,40 @@ public enum Presets {
             maxOutputTokens: 128_000, reasoningControl: .effort, effortLevels: ["low", "medium", "high", "max"],
             forcedProtocol: forced,
         )
-        // Claude 4.7 and later: adaptive thinking only, no sampling params.
+        // Claude 4.7 and later: adaptive thinking only, no sampling params,
+        // and thinking left out of the reply unless a summary is asked for.
         let current = Profile(
             maxOutputTokens: 128_000,
             unsupportedParameters: [.temperature, .topP, .topK],
             reasoningControl: .effort,
             effortLevels: ["low", "medium", "high", "xhigh", "max"],
+            anthropicThinkingDisplay: true,
             forcedProtocol: forced,
         )
+        // Claude 4.5 and 4.6 take a temperature or a top_p, not both.
+        let either = Profile(temperatureOrTopP: true)
+        func latest(_ stays: ThinkingStaysOn?) -> Profile {
+            Profile(thinkingStaysOn: stays).merged(over: current).merged(over: claudeDefaults)
+        }
         return [
             ModelRule(.prefix(prefix + "claude-"), claudeDefaults.merged(over: Profile(forcedProtocol: forced))),
+            ModelRule(.prefix(prefix + "claude-haiku-4-5"), either.merged(over: claudeDefaults).merged(over: Profile(forcedProtocol: forced))),
+            ModelRule(.prefix(prefix + "claude-sonnet-4-5"), either.merged(over: claudeDefaults).merged(over: Profile(forcedProtocol: forced))),
             ModelRule(.prefix(prefix + "claude-opus-4-5"), Profile(
-                maxOutputTokens: 64000, effortLevels: ["low", "medium", "high"], forcedProtocol: forced,
+                maxOutputTokens: 64000, effortLevels: ["low", "medium", "high"], temperatureOrTopP: true, forcedProtocol: forced,
             ).merged(over: claudeDefaults)),
-            ModelRule(.prefix(prefix + "claude-opus-4-6"), fourSix.merged(over: claudeDefaults)),
-            ModelRule(.prefix(prefix + "claude-sonnet-4-6"), fourSix.merged(over: claudeDefaults)),
-            ModelRule(.prefix(prefix + "claude-opus-4-7"), current.merged(over: claudeDefaults)),
-            ModelRule(.prefix(prefix + "claude-opus-4-8"), current.merged(over: claudeDefaults)),
-            ModelRule(.prefix(prefix + "claude-opus-5"), current.merged(over: claudeDefaults)),
-            ModelRule(.prefix(prefix + "claude-sonnet-5"), current.merged(over: claudeDefaults)),
-            ModelRule(.prefix(prefix + "claude-haiku-5"), current.merged(over: claudeDefaults)),
-            ModelRule(.prefix(prefix + "claude-fable-5"), current.merged(over: claudeDefaults)),
+            ModelRule(.prefix(prefix + "claude-opus-4-6"), either.merged(over: fourSix).merged(over: claudeDefaults)),
+            ModelRule(.prefix(prefix + "claude-sonnet-4-6"), either.merged(over: fourSix).merged(over: claudeDefaults)),
+            ModelRule(.prefix(prefix + "claude-opus-4-7"), latest(nil)),
+            ModelRule(.prefix(prefix + "claude-opus-4-8"), latest(nil)),
+            // From here on some refuse `thinking: disabled`.
+            ModelRule(.prefix(prefix + "claude-opus-5"), latest(.aboveHigh)),
+            ModelRule(.prefix(prefix + "claude-opus-5-5"), latest(.always)),
+            ModelRule(.prefix(prefix + "claude-sonnet-5"), latest(nil)),
+            ModelRule(.prefix(prefix + "claude-sonnet-5-5"), latest(.always)),
+            ModelRule(.prefix(prefix + "claude-haiku-5"), latest(.aboveHigh)),
+            ModelRule(.prefix(prefix + "claude-fable-5"), latest(.always)),
+            ModelRule(.prefix(prefix + "claude-mythos-5"), latest(.always)),
         ]
     }
 

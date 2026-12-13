@@ -66,15 +66,21 @@
     /// budget stops there, and a budget that would not fit under it is
     /// lowered.
     public var maxTokensCap: Int?
+    /// The model takes `thinking.display` and leaves thinking out unless
+    /// asked: a request from another protocol asks for a summary, since
+    /// those clients expect to see reasoning (`omitted` when it says not).
+    public var thinkingDisplay: Bool
 
     public init(
         defaultMaxTokens: Int = 4096,
         trustedReasoningOrigins: Set<WireSystemID> = ["anthropic"],
         acceptsUnsignedThinking: Bool = false,
         maxTokensCap: Int? = nil,
+        thinkingDisplay: Bool = false,
     ) {
         self.defaultMaxTokens = defaultMaxTokens
         self.maxTokensCap = maxTokensCap
+        self.thinkingDisplay = thinkingDisplay
         self.trustedReasoningOrigins = trustedReasoningOrigins
         self.acceptsUnsignedThinking = acceptsUnsignedThinking
     }
@@ -374,7 +380,7 @@ extension AnthropicMessagesCodec {
             }
         }
         if let value = request.temperature { object["temperature"] = .number(value) }
-        if let reasoning, let thinking = encodeThinking(reasoning, include: include, warnings: &warnings) {
+        if let reasoning, let thinking = encodeThinking(reasoning, include: include, display: options.thinkingDisplay, warnings: &warnings) {
             object["thinking"] = thinking
         }
         if let choice = encodeToolChoice(request.toolChoice, parallel: request.parallelToolCalls, warnings: &warnings) {
@@ -436,7 +442,9 @@ extension AnthropicMessagesCodec {
         }
     }
 
-    private static func encodeThinking(_ reasoning: WireReasoningConfig, include: Bool, warnings: inout [WireWarning]) -> JSONValue? {
+    private static func encodeThinking(
+        _ reasoning: WireReasoningConfig, include: Bool, display: Bool, warnings: inout [WireWarning],
+    ) -> JSONValue? {
         var object = JSONObject()
         switch (reasoning.enabled, reasoning.budgetTokens) {
         case (false?, _):
@@ -452,8 +460,10 @@ extension AnthropicMessagesCodec {
             }
             return nil
         }
-        if reasoning.visible != nil {
-            warnings.append(WireWarning(.droppedField, "Anthropic thinking has no visibility setting", path: "thinking"))
+        if display, !include, reasoning.enabled != false {
+            object["display"] = reasoning.visible == false ? "omitted" : "summarized"
+        } else if reasoning.visible != nil {
+            warnings.append(WireWarning(.droppedField, "this model's thinking has no visibility setting", path: "thinking"))
         }
         if reasoning.summary != nil {
             warnings.append(WireWarning(.droppedField, "Anthropic thinking has no summary setting", path: "thinking"))
