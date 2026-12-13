@@ -932,7 +932,10 @@ enum ChatFinish {
         case "stop": hasToolCalls ? .toolCalls : .stop
         case "length": .length
         case "tool_calls", "function_call": .toolCalls
-        case "content_filter": .contentFilter
+        // MiMo spells it with a hyphen.
+        case "content_filter", "content-filter": .contentFilter
+        // Mistral and OpenRouter, for a reply that failed midway.
+        case "error": .error
         default: .other
         }
         return WireFinishReason(unified, raw: raw)

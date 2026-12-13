@@ -460,4 +460,10 @@ import UnladenTestSupport
         let again = GeminiCodec.encodeResponse(try GeminiCodec.parseResponse(empty).value, defaults: geminiDefaults)
         #expect(again.json.canonical == empty.canonical)
     }
+
+    @Test func finishReasonsVendorsSpellTheirOwnWay() {
+        #expect(ChatFinish.decode("content-filter", hasToolCalls: false).unified == .contentFilter)
+        #expect(ChatFinish.decode("error", hasToolCalls: false).unified == .error)
+        #expect(ChatFinish.decode("eos", hasToolCalls: false).unified == .other)
+    }
 }
