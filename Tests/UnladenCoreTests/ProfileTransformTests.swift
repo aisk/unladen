@@ -192,6 +192,24 @@ private func isSynthetic(_ part: WirePart) -> Bool {
         #expect(WireTransforms.clampEffort("turbo", to: ["low"]) == "turbo")
     }
 
+    @Test func aGeminiThatCannotStopThinkingThinksItsLeast() throws {
+        func fitted(_ reference: String, _ reasoning: WireReasoningConfig) throws -> WireReasoningConfig? {
+            var request = WireRequest(model: "m", messages: [user("hi")])
+            request.reasoning = reasoning
+            var warnings: [WireWarning] = []
+            WireTransforms.mapReasoningEffort(&request, profile: try ProviderRegistry.builtIn.resolve(reference).profile, warnings: &warnings)
+            return request.reasoning
+        }
+        #expect(try fitted("gemini/gemini-2.5-pro", WireReasoningConfig(effort: "none")) == WireReasoningConfig(budgetTokens: 128))
+        #expect(try fitted("gemini/gemini-2.5-flash", WireReasoningConfig(budgetTokens: 0)) == WireReasoningConfig(budgetTokens: 128))
+        #expect(try fitted("gemini/gemini-2.5-pro", WireReasoningConfig(budgetTokens: -1)) == WireReasoningConfig(budgetTokens: -1))
+        #expect(try fitted("gemini/gemini-2.5-flash-lite", WireReasoningConfig(budgetTokens: 0)) == WireReasoningConfig(budgetTokens: 0))
+        #expect(try fitted("gemini/gemini-3-flash-preview", WireReasoningConfig(effort: "none")) == WireReasoningConfig(effort: "minimal"))
+        #expect(try fitted("gemini/gemini-4-neon", WireReasoningConfig(budgetTokens: 0)) == WireReasoningConfig(effort: "low"))
+        let gemini = try ProviderRegistry.builtIn.resolve("gemini/gemini-2.5-flash").profile
+        #expect(gemini.unsupportedParameters?.isSuperset(of: [.presencePenalty, .frequencyPenalty]) == true)
+    }
+
     @Test func effortProfileClampsAndConvertsBudgets() throws {
         let profile = try ProviderRegistry.builtIn.resolve("anthropic/claude-opus-4-6").profile
         var request = WireRequest(model: "m", messages: [user("hi")])

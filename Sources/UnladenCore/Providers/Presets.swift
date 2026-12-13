@@ -231,9 +231,16 @@ public enum Presets {
     public static let gemini = vendor("gemini", environment: ["GEMINI_API_KEY", "GOOGLE_API_KEY"], [
         endpoint("gemini", .gemini, "https://generativelanguage.googleapis.com", Profile(
             supportsReasoning: true, supportsTools: true, supportsImages: true,
+            // Google's own API refuses the penalties for every model.
+            unsupportedParameters: [.presencePenalty, .frequencyPenalty],
             reasoningControl: .budget, effortBudgets: Profile.standardEffortBudgets,
         )),
-    ], models: geminiLevelRules(Profile(geminiMissingSignatureFallback: GeminiRequestOptions.skipSignatureValidator)))
+    ], models: geminiLevelRules(Profile(geminiMissingSignatureFallback: GeminiRequestOptions.skipSignatureValidator)) + [
+        // These refuse a thinking budget of 0: 2.5 Pro always did, and
+        // `gemini-2.5-flash` is now served by a model that does.
+        ModelRule(.prefix("gemini-2.5-pro"), Profile(minimumThinkingBudget: 128)),
+        ModelRule(.exact("gemini-2.5-flash"), Profile(minimumThinkingBudget: 128)),
+    ])
 
     /// An Antigravity subscription, signed in with Google, through Google's
     /// Code Assist backend: Gemini's API inside an envelope of its own,

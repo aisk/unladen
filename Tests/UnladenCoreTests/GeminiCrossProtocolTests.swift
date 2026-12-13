@@ -9,6 +9,15 @@ private func toolCalls(_ parts: [WirePart]) -> [WireToolCall] {
     }
 }
 
+/// Neighbouring turns differ in role, but for a turn of function responses
+/// beside the user's own.
+private func expectTurnsAlternate(_ contents: [JSONValue]) {
+    func answers(_ turn: JSONValue) -> Bool { turn["parts"]?.arrayValue?.contains { $0["functionResponse"] != nil } == true }
+    for (a, b) in zip(contents, contents.dropFirst()) {
+        #expect(a["role"] != b["role"] || answers(a) != answers(b), "\(a["role"] ?? .null) twice")
+    }
+}
+
 @Suite struct GeminiCrossProtocolRequestTests {
     @Test func chatRequestToGemini() throws {
         let chat = try ChatCompletionsCodec.parseRequest(Fixtures.bytes("Chat/requests/multi_turn_tools.json")).value
@@ -55,12 +64,28 @@ private func toolCalls(_ parts: [WirePart]) -> [WireToolCall] {
         #expect(built.warnings.contains { $0.code == .adjusted && $0.path == "thinkingConfig" })
     }
 
+    @Test func aToolResultAndTheTextAfterItGoInTurnsOfTheirOwn() throws {
+        let request = WireRequest(model: "gemini-2.5-flash", messages: [
+            WireMessage(role: .user, parts: [.text(WireText("weather?"))], contentForm: .string),
+            WireMessage(role: .assistant, parts: [.toolCall(WireToolCall(id: "c1", name: "get_weather", arguments: "{}"))]),
+            WireMessage(role: .user, parts: [
+                .toolResult(WireToolResult(callID: "c1", content: [.text(WireText("18C"))], contentForm: .string)),
+                .toolResult(WireToolResult(callID: "gone", content: [.text(WireText("?"))], contentForm: .string)),
+                .text(WireText("and tomorrow?")),
+            ]),
+        ], source: .anthropicMessages)
+        let contents = try #require(GeminiCodec.buildRequest(request).json["contents"]?.arrayValue)
+        #expect(contents.compactMap { $0["role"]?.stringValue } == ["user", "model", "user", "user"])
+        let results = try #require(contents[2]["parts"]?.arrayValue)
+        #expect(results.map { $0["functionResponse"]?["name"]?.stringValue } == ["get_weather", "tool"])
+        #expect(contents[3]["parts"] == [["text": "and tomorrow?"]])
+    }
+
     @Test func claudeCodeRequestToGemini() throws {
         let claude = try AnthropicMessagesCodec.parseRequest(Fixtures.bytes("Anthropic/requests/claude_code.json")).value
         let built = GeminiCodec.buildRequest(claude)
         let contents = try #require(built.json["contents"]?.arrayValue)
-        let roles = contents.compactMap { $0["role"]?.stringValue }
-        for (a, b) in zip(roles, roles.dropFirst()) { #expect(a != b, "\(roles)") }
+        expectTurnsAlternate(contents)
         #expect(built.json["systemInstruction"]?["parts"]?.arrayValue?.isEmpty == false)
         let parts = contents.flatMap { $0["parts"]?.arrayValue ?? [] }
         #expect(parts.contains { $0["functionCall"]?["id"] == "toolu_01A09q90qw90lq917835lq9" })
@@ -74,8 +99,7 @@ private func toolCalls(_ parts: [WirePart]) -> [WireToolCall] {
         let codex = try ResponsesCodec.parseRequest(Fixtures.bytes("Responses/requests/codex.json")).value
         let built = GeminiCodec.buildRequest(codex)
         let contents = try #require(built.json["contents"]?.arrayValue)
-        let roles = contents.compactMap { $0["role"]?.stringValue }
-        for (a, b) in zip(roles, roles.dropFirst()) { #expect(a != b, "\(roles)") }
+        expectTurnsAlternate(contents)
         let responses = contents.flatMap { $0["parts"]?.arrayValue ?? [] }.compactMap { $0["functionResponse"] }
         #expect(responses.allSatisfy { $0["name"]?.stringValue?.isEmpty == false }, "names come from the calls")
         #expect(responses.map { $0["id"] } == ["call_A", "call_B", "call_C"])

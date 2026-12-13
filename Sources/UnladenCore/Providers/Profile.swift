@@ -41,6 +41,10 @@ public struct Profile: Hashable, Sendable {
     public var effortLevels: [String]?
     /// Effort level → thinking-token budget, both ways.
     public var effortBudgets: [String: Int]?
+    /// The smallest thinking budget the model takes, when it cannot stop
+    /// thinking (Gemini 2.5 Pro refuses a budget of 0): thinking switched
+    /// off, and a smaller budget, are sent as this one.
+    public var minimumThinkingBudget: Int?
 
     /// The Chat spelling of the output-token limit.
     public var maxTokensField: MaxTokensField?
@@ -106,6 +110,7 @@ public struct Profile: Hashable, Sendable {
         reasoningControl: ReasoningControl? = nil,
         effortLevels: [String]? = nil,
         effortBudgets: [String: Int]? = nil,
+        minimumThinkingBudget: Int? = nil,
         maxTokensField: MaxTokensField? = nil,
         strictUnknownFields: Bool? = nil,
         chatCacheControl: Bool? = nil,
@@ -129,6 +134,7 @@ public struct Profile: Hashable, Sendable {
         self.reasoningControl = reasoningControl
         self.effortLevels = effortLevels
         self.effortBudgets = effortBudgets
+        self.minimumThinkingBudget = minimumThinkingBudget
         self.maxTokensField = maxTokensField
         self.strictUnknownFields = strictUnknownFields
         self.chatCacheControl = chatCacheControl
@@ -160,6 +166,7 @@ public struct Profile: Hashable, Sendable {
             reasoningControl: reasoningControl ?? base.reasoningControl,
             effortLevels: effortLevels ?? base.effortLevels,
             effortBudgets: effortBudgets ?? base.effortBudgets,
+            minimumThinkingBudget: minimumThinkingBudget ?? base.minimumThinkingBudget,
             maxTokensField: maxTokensField ?? base.maxTokensField,
             strictUnknownFields: strictUnknownFields ?? base.strictUnknownFields,
             chatCacheControl: chatCacheControl ?? base.chatCacheControl,

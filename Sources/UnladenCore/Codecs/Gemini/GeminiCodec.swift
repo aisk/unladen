@@ -771,7 +771,7 @@ private struct GeminiTurns {
             guard let value = GeminiEncode.part(part, context: context, path: partPath, callNames: callNames, warnings: &warnings) else {
                 continue
             }
-            if let last = turns.last, last.role == partRole {
+            if let last = turns.last, last.role == partRole, context.include || !Self.splits(last.parts.last, value) {
                 turns[turns.count - 1].parts.append(value)
                 if !patched.contains(turns.count - 1) {
                     turns[turns.count - 1].patch = WirePatch.combined(turns[turns.count - 1].patch, message.patch)
@@ -782,6 +782,14 @@ private struct GeminiTurns {
             patched.insert(turns.count - 1)
         }
         if patched.isEmpty { dropPatch(message.patch, target: .gemini, path: path, warnings: &warnings) }
+    }
+
+    /// Whether two parts of one role go in turns of their own: Google takes
+    /// a turn that holds a function response for the answer to the model's
+    /// calls, so text beside one is not read as the user's.
+    static func splits(_ earlier: JSONValue?, _ later: JSONValue?) -> Bool {
+        guard let earlier, let later else { return false }
+        return (earlier["functionResponse"] != nil) != (later["functionResponse"] != nil)
     }
 
     func finish(warnings: inout [WireWarning]) -> [JSONValue] {
@@ -796,7 +804,7 @@ private struct GeminiTurns {
                     part.objectValue?.count == 1 && part["text"]?.stringValue?.allSatisfy(\.isWhitespace) == true
                 }
                 guard !turn.parts.isEmpty else { continue }
-                if let last = merged.last, last.role == turn.role {
+                if let last = merged.last, last.role == turn.role, !Self.splits(last.parts.last, turn.parts.first) {
                     merged[merged.count - 1].parts += turn.parts
                     merged[merged.count - 1].patch = WirePatch.combined(last.patch, turn.patch)
                 } else {

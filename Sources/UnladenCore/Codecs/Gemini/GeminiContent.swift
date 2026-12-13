@@ -399,7 +399,9 @@ enum GeminiEncode {
             if name == nil {
                 warnings.append(WireWarning(.lossyConversion, "tool result without a known function name", path: path))
             }
-            response["name"] = .string(name ?? "")
+            // Google refuses an empty name ("function_response.name: Name
+            // cannot be empty").
+            response["name"] = .string(name.flatMap { $0.isEmpty ? nil : $0 } ?? unnamedFunction)
             let texts = result.content.compactMap { part -> String? in
                 if case .text(let text) = part { return text.text }
                 return nil
@@ -452,6 +454,9 @@ enum GeminiEncode {
 
     /// A `functionCall` part with `signature` (already accepted, or a
     /// fallback) as its `thoughtSignature`.
+    /// The name sent for a call or a result that has none.
+    static let unnamedFunction = "tool"
+
     static func functionCall(
         _ call: WireToolCall,
         signature: String?,
@@ -461,7 +466,7 @@ enum GeminiEncode {
     ) -> JSONValue {
         var inner = JSONObject()
         if !omitsID(call.id, synthesized: call.idSynthesized) { inner["id"] = .string(call.id) }
-        inner["name"] = .string(call.name)
+        inner["name"] = .string(call.name.isEmpty ? unnamedFunction : call.name)
         if !call.arguments.trimmingASCIIWhitespace().isEmpty {
             inner["args"] = toolArgumentsObject(call.arguments, path: WirePath.key(path, "functionCall.args"), warnings: &warnings)
         }

@@ -459,6 +459,15 @@
                 }
             }
             clamp()
+            // A model that takes levels and has no `none` cannot stop
+            // thinking: its lowest level is the nearest.
+            if profile.reasoningControl == .thinkingLevel, reasoning.enabled == false, reasoning.effort == nil,
+               let lowest = profile.effortLevels?.first, lowest != "none"
+            {
+                reasoning.enabled = nil
+                reasoning.effort = lowest
+                warnings.append(WireWarning(.adjusted, "this model cannot stop thinking; sent as thinking level `\(lowest)`", path: path))
+            }
         case .budget?:
             if let effort = reasoning.effort {
                 let keepsEffort = profile.effortLevels.map { clampEffort(effort, to: $0) != nil } ?? false
@@ -479,6 +488,14 @@
                     clamp()
                 } else {
                     reasoning.effort = nil
+                }
+            }
+            if let minimum = profile.minimumThinkingBudget {
+                let off = reasoning.enabled == false && (reasoning.budgetTokens ?? 0) >= 0
+                if off || reasoning.budgetTokens.map({ (0..<minimum).contains($0) }) == true {
+                    reasoning.enabled = nil
+                    reasoning.budgetTokens = minimum
+                    warnings.append(WireWarning(.adjusted, "this model cannot think less; sent as thinking budget \(minimum)", path: path))
                 }
             }
         }
