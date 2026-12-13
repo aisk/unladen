@@ -77,6 +77,9 @@ public struct Profile: Hashable, Sendable {
     /// when asked. `nil`: asked. `false`: not asked, for an upstream that
     /// reports usage unasked and checks the fields it gets (Mistral).
     public var chatStreamUsage: Bool?
+    /// A Chat stream that offers tools asks with `tool_stream: true` (see
+    /// ``ChatRequestOptions/toolStream``).
+    public var chatToolStream: Bool?
     /// The most prompt-cache breakpoints one request may carry (Claude: 4).
     /// The excess is left out with a cache-hint warning, keeping the
     /// breakpoints on tools, instructions and leading system messages and
@@ -128,6 +131,7 @@ public struct Profile: Hashable, Sendable {
         strictUnknownFields: Bool? = nil,
         chatCacheControl: Bool? = nil,
         chatStreamUsage: Bool? = nil,
+        chatToolStream: Bool? = nil,
         maxCacheBreakpoints: Int? = nil,
         forcedProtocol: APIProtocol? = nil,
         streaming: StreamingRequirement? = nil,
@@ -155,6 +159,7 @@ public struct Profile: Hashable, Sendable {
         self.strictUnknownFields = strictUnknownFields
         self.chatCacheControl = chatCacheControl
         self.chatStreamUsage = chatStreamUsage
+        self.chatToolStream = chatToolStream
         self.maxCacheBreakpoints = maxCacheBreakpoints
         self.forcedProtocol = forcedProtocol
         self.streaming = streaming
@@ -190,6 +195,7 @@ public struct Profile: Hashable, Sendable {
             strictUnknownFields: strictUnknownFields ?? base.strictUnknownFields,
             chatCacheControl: chatCacheControl ?? base.chatCacheControl,
             chatStreamUsage: chatStreamUsage ?? base.chatStreamUsage,
+            chatToolStream: chatToolStream ?? base.chatToolStream,
             maxCacheBreakpoints: maxCacheBreakpoints ?? base.maxCacheBreakpoints,
             forcedProtocol: forcedProtocol ?? base.forcedProtocol,
             streaming: streaming ?? base.streaming,

@@ -5,12 +5,14 @@ import Testing
 /// with an `unsupported_by_model` warning, once; the codec does not report
 /// them again.
 @Suite struct ProfileDropTests {
-    private func prepared(_ reference: String, preferring: APIProtocol? = nil, _ edit: (inout WireRequest) -> Void) throws -> UpstreamRequest {
+    private func prepared(
+        _ reference: String, preferring: APIProtocol? = nil, stream: Bool = false, _ edit: (inout WireRequest) -> Void,
+    ) throws -> UpstreamRequest {
         var request = WireRequest(model: "x", messages: [WireMessage(role: .user, parts: [.text(WireText("Hi"))])])
         edit(&request)
         let target = try ProviderRegistry.builtIn.resolve(reference, preferring: preferring)
         return try UpstreamCall(target: target, apiKey: "k", transport: MockTransport { _, _ in throw CancellationError() })
-            .prepare(request, stream: false)
+            .prepare(request, stream: stream)
     }
 
     @Test func anthropicDeclaresWhatItHasNoFieldFor() throws {
@@ -82,6 +84,45 @@ import Testing
         #expect(try sampling("anthropic/claude-sonnet-4-5") == (0.5, nil))
         #expect(try sampling("anthropic/claude-opus-4-6") == (0.5, nil))
         #expect(try sampling("anthropic/claude-sonnet-4-0") == (0.5, 0.9))
+    }
+
+    @Test func xAIGetsARequiredArrayOnEveryObjectSchema() throws {
+        let schema: JSONValue = [
+            "type": "object",
+            "properties": [
+                "where": ["type": ["object", "null"], "properties": ["path": ["type": "string"]]],
+                "named": ["type": "object", "properties": [:], "required": ["x"]],
+                "list": ["type": "array", "items": ["type": "object", "properties": [:]]],
+                "plain": ["type": "string", "required": .null, "default": ["type": "object"]],
+            ],
+            "additionalProperties": false,
+        ]
+        for wire in [APIProtocol.responses, .chatCompletions] {
+            let body = try JSONValue(parsing: try prepared("xai/grok-4.5", preferring: wire) {
+                $0.tools = [.function(WireFunctionTool(name: "read", parameters: schema)), .function(WireFunctionTool(name: "list"))]
+            }.body)
+            let tool = try #require(body["tools"]?[0])
+            let sent = try #require(tool["parameters"] ?? tool["function"]?["parameters"])
+            #expect(sent["required"] == [])
+            #expect(sent["properties"]?["where"]?["required"] == [])
+            #expect(sent["properties"]?["named"]?["required"] == ["x"])
+            #expect(sent["properties"]?["list"]?["items"]?["required"] == [])
+            #expect(sent["properties"]?["plain"] == ["type": "string", "default": ["type": "object"]])
+        }
+    }
+
+    @Test func glmIsAskedToStreamAToolCallsArguments() throws {
+        func body(_ reference: String, stream: Bool = true, tools: Bool = true) throws -> JSONValue {
+            try JSONValue(parsing: try prepared(reference, preferring: .chatCompletions, stream: stream) {
+                if tools { $0.tools = [.function(WireFunctionTool(name: "read", parameters: ["type": "object"]))] }
+            }.body)
+        }
+        #expect(try body("zai/glm-5.1")["tool_stream"] == true)
+        #expect(try body("zhipu-coding/glm-4.6")["tool_stream"] == true)
+        #expect(try body("zai/glm-5-turbo")["tool_stream"] == nil)
+        #expect(try body("zai/glm-4.7-flash")["tool_stream"] == nil)
+        #expect(try body("zai/glm-5.1", stream: false)["tool_stream"] == nil)
+        #expect(try body("zai/glm-5.1", tools: false)["tool_stream"] == nil)
     }
 
     @Test func instructionsGoInTheInputWhereTheyAreKeptOutOfTheCache() throws {

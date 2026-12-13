@@ -177,7 +177,7 @@ public struct UpstreamHTTPError: Error, Hashable, Sendable, CustomStringConverti
         case .chatCompletions:
             encoded = ChatCompletionsCodec.buildRequest(request, options: ChatRequestOptions(
                 maxTokensKey: profile.maxTokensField?.rawValue, trustedOrigins: endpoint.trustedOrigins,
-                cacheControl: profile.chatCacheControlOption,
+                cacheControl: profile.chatCacheControlOption, toolStream: profile.chatToolStream == true,
             ))
             suffix = "/chat/completions"
         case .responses:

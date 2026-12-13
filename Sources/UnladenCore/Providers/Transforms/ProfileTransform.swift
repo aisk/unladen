@@ -60,6 +60,10 @@ public enum ProfileTransform: String, Hashable, Sendable, CaseIterable {
     /// it, on its call and its result alike: OpenAI's Chat and Responses
     /// schemas refuse a longer one. Only for those targets.
     case boundToolCallIDs
+    /// Every object schema of a function tool's parameters that names no
+    /// `required` gets `"required": []`: xAI reads a left-out one as null
+    /// and refuses the request ("/required: null is not of type array").
+    case requiredInObjectSchemas
     /// Fits a request to what OpenAI's API takes with a ChatGPT sign-in's
     /// token ("Sign in with ChatGPT"): not stored, no output limit, none of
     /// the Responses fields it refuses, `system` messages as `developer`,
@@ -133,6 +137,8 @@ extension ProfileTransform {
             WireTransforms.dropUnsupportedParams(&request, profile: context.profile, warnings: &outcome.warnings)
         case .mistralToolIDs:
             WireTransforms.mistralToolIDs(&request)
+        case .requiredInObjectSchemas:
+            WireTransforms.requiredInObjectSchemas(&request)
         case .boundToolCallIDs:
             guard context.target == .chatCompletions || context.target == .responses else { return }
             WireTransforms.boundToolCallIDs(&request)

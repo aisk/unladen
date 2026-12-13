@@ -48,11 +48,18 @@
     /// cache-hint warning. `nil` writes them back only to the protocol they
     /// came from, like a bag.
     public var cacheControl: Bool?
+    /// A stream that offers tools asks with `tool_stream: true` (GLM
+    /// streams a call's arguments piece by piece only when asked, and
+    /// otherwise holds them until the call is whole).
+    public var toolStream: Bool
 
-    public init(maxTokensKey: String? = nil, trustedOrigins: Set<WireSystemID> = [], cacheControl: Bool? = nil) {
+    public init(
+        maxTokensKey: String? = nil, trustedOrigins: Set<WireSystemID> = [], cacheControl: Bool? = nil, toolStream: Bool = false,
+    ) {
         self.maxTokensKey = maxTokensKey
         self.trustedOrigins = trustedOrigins
         self.cacheControl = cacheControl
+        self.toolStream = toolStream
     }
 }
 
@@ -331,6 +338,9 @@ extension ChatCompletionsCodec {
         }
 
         appendExtra(request.extra, to: &object, include: include, path: "", warnings: &warnings)
+        if options.toolStream, request.stream == true, request.tools?.isEmpty == false, object["tool_stream"] == nil {
+            object["tool_stream"] = true
+        }
         return WireEncoded(json: .object(object), warnings: warnings)
     }
 

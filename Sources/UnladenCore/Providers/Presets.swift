@@ -381,9 +381,13 @@ public enum Presets {
         let chat = endpoint("zhipu", .chatCompletions, host + (coding ? "/api/coding/paas/v4" : "/api/paas/v4"))
         let responses = endpoint("zhipu", .responses, host + "/api/v1")
         let anthropic = endpoint("zhipu", .anthropicMessages, host + "/api/anthropic", Profile(acceptsUnsignedThinking: true))
+        let glm = Profile(supportsReasoning: true, supportsTools: true, reasoningControl: .uncontrolled)
+        // These stream a tool call's arguments when asked; their -flash,
+        // -turbo and vision variants take no such field.
+        let streamed = ["glm-4.6", "glm-4.7", "glm-5", "glm-5.1", "glm-5.2", "glm-5.3", "glm-5.4"]
         return vendor(id, environment: environment, coding ? [chat, responses, anthropic] : [chat, anthropic], models: [
-            ModelRule(.prefix("glm-"), Profile(supportsReasoning: true, supportsTools: true, reasoningControl: .uncontrolled)),
-        ])
+            ModelRule(.prefix("glm-"), glm),
+        ] + streamed.map { ModelRule(.exact($0), Profile(chatToolStream: true).merged(over: glm)) })
     }
 
     /// MiniMax, international and China. Its Chat API puts a model's
@@ -499,8 +503,8 @@ public enum Presets {
     ])
 
     public static let xAI = vendor("xai", environment: ["XAI_API_KEY"], [
-        endpoint("xai", .responses, "https://api.x.ai/v1"),
-        endpoint("xai", .chatCompletions, "https://api.x.ai/v1"),
+        endpoint("xai", .responses, "https://api.x.ai/v1", Profile(transforms: base + [.requiredInObjectSchemas])),
+        endpoint("xai", .chatCompletions, "https://api.x.ai/v1", Profile(transforms: base + [.requiredInObjectSchemas])),
     ], models: [
         // Every Grok refuses penalties, and all but 4.20's non-reasoning
         // one a stop sequence.

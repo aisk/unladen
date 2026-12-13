@@ -586,6 +586,57 @@
         }
     }
 
+    // MARK: - requiredInObjectSchemas
+
+    /// See ``ProfileTransform/requiredInObjectSchemas``.
+    public static func requiredInObjectSchemas(_ request: inout WireRequest) {
+        guard let tools = request.tools else { return }
+        request.tools = tools.map { tool in
+            guard case .function(var function) = tool, let parameters = function.parameters else { return tool }
+            function.parameters = withRequired(parameters)
+            return .function(function)
+        }
+    }
+
+    /// Keywords whose value is one schema, a list of schemas, and a map of
+    /// schemas. `default`, `enum`, `const` and `examples` are data.
+    private static let schemaKeywords: Set<String> = [
+        "items", "additionalProperties", "unevaluatedProperties", "unevaluatedItems", "contains", "propertyNames",
+        "not", "if", "then", "else", "additionalItems",
+    ]
+    private static let schemaListKeywords: Set<String> = ["anyOf", "oneOf", "allOf", "prefixItems", "items"]
+    private static let schemaMapKeywords: Set<String> = ["properties", "patternProperties", "$defs", "definitions", "dependentSchemas"]
+
+    private static func withRequired(_ schema: JSONValue) -> JSONValue {
+        guard case .object(var object) = schema else { return schema }
+        for (key, value) in object {
+            switch value {
+            case .object(let inner) where schemaMapKeywords.contains(key):
+                var mapped = inner
+                for (name, member) in inner { mapped[name] = withRequired(member) }
+                object[key] = .object(mapped)
+            case .object where schemaKeywords.contains(key):
+                object[key] = withRequired(value)
+            case .array(let members) where schemaListKeywords.contains(key):
+                object[key] = .array(members.map(withRequired))
+            default:
+                break
+            }
+        }
+        let isObject = switch object["type"] {
+        case .string(let type)?: type == "object"
+        case .array(let types)?: types.contains("object")
+        default: false
+        }
+        if case .array? = object["required"] {
+        } else if isObject {
+            object["required"] = []
+        } else if object["required"]?.isNull == true {
+            object["required"] = nil
+        }
+        return .object(object)
+    }
+
     // MARK: - instructionsAsInput
 
     /// See ``ProfileTransform/instructionsAsInput``.
