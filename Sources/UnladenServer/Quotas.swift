@@ -855,10 +855,11 @@ enum BalanceQuota {
                 // What running tasks have frozen is not available.
                 return (BalanceQuota.decimals(try amount(reply["data"]?["available_balance"]), places: 0) + " 魔粒", nil)
             case .aiHubMix:
-                // What is left on the key, despite the name; -1: the key
-                // has no limit, and the account's balance is not told to a key.
+                // What is left on the key, despite the name; -1, or lately
+                // 100000000: the key has no limit, and the account's balance
+                // is not told to a key.
                 let left = try amount(reply["total_usage"])
-                guard left >= 0 else {
+                guard left >= 0, left < 100_000_000 else {
                     throw QuotaReader.Failure(description: "This key has no limit; AiHubMix tells a key only what is left on it.")
                 }
                 return (money("$", left), nil)

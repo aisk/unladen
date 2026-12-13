@@ -313,6 +313,7 @@ import Testing
         #expect(try read(.modelScope, #"{"success": true, "data": {"total_balance": 1500, "available_balance": 1300}}"#) == "1300 魔粒")
         #expect(try read(.aiHubMix, #"{"object": "list", "total_usage": 12.5}"#) == "$12.50")
         #expect(throws: QuotaReader.Failure.self) { try read(.aiHubMix, #"{"object": "list", "total_usage": -1}"#) }
+        #expect(throws: QuotaReader.Failure.self) { try read(.aiHubMix, #"{"object": "list", "total_usage": 100000000}"#) }
         #expect(BalanceQuota.money("$", -0.5) == "-$0.50")
     }
 
