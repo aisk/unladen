@@ -39,6 +39,53 @@ private func keyScope(_ secret: String) -> HealthScope { .key(provider: "togethe
         #expect(upstream.requests.map { $0.header("authorization") } == ["Bearer k1", "Bearer k2"])
     }
 
+    @Test func aRateLimitToldInTheStreamRestsTheKey() async throws {
+        let limited = #"{"error":{"message":"Rate limit reached","type":"tokens","code":"rate_limit_exceeded"}}"#
+        let upstream = MockUpstream([
+            { _ in chatStream([roleChunk, limited], done: false) },
+            { _ in chatStream([roleChunk, textChunk, stopChunk]) },
+        ])
+        let gateway = makeGateway(upstream, keys: keys)
+        try await makeApp(gateway).test(.router) { client in
+            let response = try await client.post("/v1/chat/completions", ClientRequest.chat(model: "x", stream: true))
+            #expect(response.status == .ok)
+        }
+        let health = gateway.health.snapshot()
+        #expect(health.isCooling(keyScope("k1")))
+        #expect(health.reasons[keyScope("k1")] == "rate limited before any content")
+    }
+
+    @Test func aRateLimitToldInTheStreamByEveryKeyIsA429() async throws {
+        let limited = #"{"error":{"message":"Rate limit reached","type":"tokens","code":"rate_limit_exceeded"}}"#
+        let upstream = MockUpstream { _ in chatStream([roleChunk, limited], done: false) }
+        try await makeApp(makeGateway(upstream, keys: keys)).test(.router) { client in
+            let response = try await client.post("/v1/chat/completions", ClientRequest.chat(model: "x", stream: true))
+            #expect(response.status == .tooManyRequests)
+        }
+        #expect(upstream.requests.count == 2)
+    }
+
+    @Test func aContextOverflowToldInTheStreamEndsTheRequest() async throws {
+        let overflow = #"{"error":{"message":"Your input exceeds the context window of this model.","type":"invalid_request_error","code":"context_length_exceeded"}}"#
+        let upstream = MockUpstream { _ in chatStream([roleChunk, overflow], done: false) }
+        let gateway = makeGateway(upstream, keys: keys)
+        try await makeApp(gateway).test(.router) { client in
+            let response = try await client.post("/v1/chat/completions", ClientRequest.chat(model: "x", stream: true))
+            #expect(response.status == .badRequest)
+            #expect(String(buffer: response.body).contains("context_length_exceeded"))
+        }
+        #expect(upstream.requests.count == 1)
+        #expect(!gateway.health.snapshot().isCooling(keyScope("k1")))
+    }
+
+    @Test func streamErrorsByCodeAndType() {
+        #expect(Gateway.StreamFailure(WireStreamError(message: "m", code: "insufficient_quota")) == .outOfCredit)
+        #expect(Gateway.StreamFailure(WireStreamError(message: "m", type: "overloaded_error")) == .overloaded)
+        #expect(Gateway.StreamFailure(WireStreamError(message: "m", type: "RESOURCE_EXHAUSTED", code: "429")) == .rateLimited)
+        #expect(Gateway.StreamFailure(WireStreamError(message: "m", type: "server_error")) == .other)
+        #expect(Gateway.StreamFailure(WireStreamError(message: "m")) == .other)
+    }
+
     @Test func emptyStreamMovesToTheNextKey() async throws {
         let upstream = MockUpstream([
             { _ in chatStream([roleChunk], done: false) },

@@ -80,6 +80,11 @@ extension Gateway {
     /// own copy of `request` (value semantics), transformed and encoded for
     /// its endpoint.
     ///
+    /// An error event before any content counts as the status its code
+    /// stands for (``StreamFailure``): a rate limit or a spent balance
+    /// rests the key, and one that is the request's fault ends the request
+    /// as a 400 would.
+    ///
     /// With `strict`, a candidate whose request would lose something
     /// (``WireWarning/isEscalatedWhenStrict``, judged on the decoding
     /// warnings and its own transform and encoding warnings) is skipped
@@ -91,7 +96,8 @@ extension Gateway {
     ///
     /// The last candidate left is tried again, up to ``retryPauses``'s
     /// count of times, when it fails in a way that may pass: a 5xx, a
-    /// connection failure, a stream that ends without content, or a 429
+    /// connection failure, a stream that ends without content or says the
+    /// upstream is overloaded, or a 429
     /// whose wait is short. It goes after the pause ``retryPauses`` gives,
     /// or the wait the upstream asks for, up to ``longestRetryWait`` (a
     /// longer one ends the request).
@@ -196,11 +202,18 @@ extension Gateway {
                     body = .response(response)
                 case (.events, .ready(let events)?):
                     body = .events(events)
-                case (.events, .failed(let message)?):
-                    health.recordFailure(candidate.modelScope, base: HealthStore.failureCooldown, reason: "failed before any content")
-                    last = .gateway(status: 502, message: "\(candidate.reference) failed before any content: \(message)", candidate: candidate)
+                case (.events, .failed(let message, let error)?):
+                    let kind = error.map(StreamFailure.init) ?? .other
+                    let failure = AttemptFailure.gateway(
+                        status: kind.status, message: "\(candidate.reference) failed before any content: \(message)", candidate: candidate,
+                    )
                     outcome = "failed before any content: \(message)"
-                    if message == Self.endedWithoutContent || message.hasPrefix(Self.endedEarlyPrefix) { tryAgain(candidate) }
+                    if kind == .refused { return .failure(failure) }
+                    recordFailure(kind, of: candidate, message: message)
+                    last = failure
+                    if kind == .overloaded || message == Self.endedWithoutContent || message.hasPrefix(Self.endedEarlyPrefix) {
+                        tryAgain(candidate)
+                    }
                     continue
                 case (.events, nil):
                     continue // not reached: an event stream is always primed
@@ -241,9 +254,14 @@ extension Gateway {
                     last = .gateway(status: 502, message: "\(candidate.reference) sent a reply that cannot be decoded: \(decoding)", candidate: candidate)
                     outcome = "reply cannot be decoded"
                 case .stream(let streamError):
-                    health.recordFailure(candidate.modelScope, base: HealthStore.failureCooldown, reason: "failed before any content")
-                    last = .gateway(status: 502, message: "\(candidate.reference) failed: \(streamError.message)", candidate: candidate)
-                    outcome = "error: \(streamError.message)"
+                    let kind = StreamFailure(streamError)
+                    let message = Self.told(streamError)
+                    let failure = AttemptFailure.gateway(status: kind.status, message: "\(candidate.reference) failed: \(message)", candidate: candidate)
+                    outcome = "error: \(message)"
+                    if kind == .refused { return .failure(failure) }
+                    recordFailure(kind, of: candidate, message: message)
+                    last = failure
+                    if kind == .overloaded { tryAgain(candidate) }
                 case .invalidBaseURL(let url):
                     last = .gateway(status: 500, message: "invalid base URL \(url)", candidate: candidate)
                     outcome = "invalid base URL"
@@ -314,6 +332,31 @@ extension Gateway {
         }
     }
 
+    /// Records an error a stream carried before any content against what
+    /// it is about, as its status would have been.
+    func recordFailure(_ kind: StreamFailure, of candidate: Candidate, message: String) {
+        let key = candidate.keyScope ?? candidate.modelScope
+        switch kind {
+        case .rateLimited:
+            let named = Self.names(Array(message.utf8), model: candidate.target.model)
+            let scope = named ? candidate.keyModelScope ?? key : key
+            health.recordFailure(scope, base: HealthStore.rateLimitCooldown, reason: "rate limited before any content")
+        case .outOfCredit:
+            health.recordFailure(key, base: HealthStore.paymentCooldown, reason: "out of credit before any content")
+        case .overloaded, .refused, .other:
+            health.recordFailure(candidate.modelScope, base: HealthStore.failureCooldown, reason: "failed before any content")
+        }
+    }
+
+    /// A stream error's message with its code, which is what tells a rate
+    /// limit or a context overflow when the message words it another way.
+    static func told(_ error: WireStreamError) -> String {
+        guard let code = error.code ?? error.type, !code.isEmpty, !error.message.lowercased().contains(code.lowercased()) else {
+            return error.message
+        }
+        return "\(error.message) (\(code))"
+    }
+
     /// Whether an error body says the account is disabled or suspended for
     /// breaking the terms of service ("This service has been disabled in
     /// this account for violation of Terms of Service").
@@ -359,7 +402,46 @@ extension Gateway {
 
     enum PrimeOutcome: Sendable {
         case ready(PrimedEvents)
-        case failed(String)
+        /// What went wrong, and the error event when the upstream sent one.
+        case failed(String, WireStreamError? = nil)
+    }
+
+    /// What an error event before any content is about, told by its code
+    /// and type: upstreams that answer 200 and then fail in the stream
+    /// (`response.failed`, an `error` event) say there what a status would
+    /// have said.
+    enum StreamFailure: Sendable {
+        case rateLimited, outOfCredit, overloaded
+        /// The request's fault: no other candidate would take it.
+        case refused
+        case other
+
+        init(_ error: WireStreamError) {
+            let names = [error.code, error.type].compactMap { $0?.lowercased() }
+            func any(_ values: Set<String>) -> Bool { names.contains(where: values.contains) }
+            self = if any(["insufficient_quota", "billing_error", "billing_not_active", "402"]) {
+                .outOfCredit
+            } else if any(["rate_limit_exceeded", "rate_limit_error", "resource_exhausted", "429"]) {
+                .rateLimited
+            } else if any(["server_is_overloaded", "overloaded_error", "overloaded", "slow_down", "unavailable", "503", "529"]) {
+                .overloaded
+            } else if any(["context_length_exceeded", "invalid_request_error", "invalid_prompt", "invalid_argument", "400"]) {
+                .refused
+            } else {
+                .other
+            }
+        }
+
+        /// The status the failure is reported as.
+        var status: Int {
+            switch self {
+            case .rateLimited: 429
+            case .outOfCredit: 402
+            case .overloaded: 503
+            case .refused: 400
+            case .other: 502
+            }
+        }
     }
 
     /// Reads `events` up to the first event worth sending (content, or the
@@ -372,7 +454,7 @@ extension Gateway {
         var buffered: [WireEvent] = []
         do {
             while let event = try await iterator.next() {
-                if case .error(let error) = event { return .failed(error.message) }
+                if case .error(let error) = event { return .failed(Self.told(error), error) }
                 if case .finish(let finish) = event, finish.reason == nil { return .failed(Self.endedWithoutContent) }
                 buffered.append(event)
                 if event.startsTheReply { return .ready(PrimedEvents(buffered: buffered, iterator: iterator)) }
