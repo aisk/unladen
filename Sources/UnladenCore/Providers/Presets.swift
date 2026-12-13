@@ -19,7 +19,9 @@ public enum Presets {
     // MARK: - Shared profiles
 
     /// Every upstream gets its tool exchanges mended.
-    static let base: [ProfileTransform] = [.pairToolCalls, .customToolsToFunctions, .mapReasoningEffort, .dropUnsupportedParams]
+    static let base: [ProfileTransform] = [
+        .pairToolCalls, .customToolsToFunctions, .mapReasoningEffort, .dropUnsupportedParams, .boundToolCallIDs,
+    ]
 
     // Parameters each protocol has no field for, declared on every preset
     // endpoint of that protocol: left out with an `unsupported_by_model`

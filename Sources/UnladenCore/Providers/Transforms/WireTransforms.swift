@@ -586,6 +586,45 @@
         }
     }
 
+    // MARK: - boundToolCallIDs
+
+    /// The longest tool call id OpenAI's schemas take.
+    static let longestToolCallID = 64
+
+    /// `id` when it fits, else `call_` and 32 hex digits of two FNV-1a
+    /// hashes of it: the same id always gets the same one.
+    static func boundToolCallID(_ id: String) -> String {
+        guard id.utf8.count > longestToolCallID else { return id }
+        func hash(_ seed: UInt64) -> String {
+            var hash = seed
+            for byte in id.utf8 {
+                hash ^= UInt64(byte)
+                hash = hash &* 0x0000_0100_0000_01B3
+            }
+            let hex = String(hash, radix: 16)
+            return String(repeating: "0", count: 16 - hex.count) + hex
+        }
+        return "call_" + hash(0xCBF2_9CE4_8422_2325) + hash(0x8422_2325_CBF2_9CE4)
+    }
+
+    /// See ``ProfileTransform/boundToolCallIDs``.
+    public static func boundToolCallIDs(_ request: inout WireRequest) {
+        for i in request.messages.indices {
+            for j in request.messages[i].parts.indices {
+                switch request.messages[i].parts[j] {
+                case .toolCall(var call) where call.id.utf8.count > longestToolCallID:
+                    call.id = boundToolCallID(call.id)
+                    request.messages[i].parts[j] = .toolCall(call)
+                case .toolResult(var result) where result.callID.utf8.count > longestToolCallID:
+                    result.callID = boundToolCallID(result.callID)
+                    request.messages[i].parts[j] = .toolResult(result)
+                default:
+                    continue
+                }
+            }
+        }
+    }
+
     // MARK: - dropUnsupportedParams
 
     /// `true` when thinking is switched on (not by an effort alone).

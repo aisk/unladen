@@ -466,4 +466,52 @@ import UnladenTestSupport
         #expect(ChatFinish.decode("error", hasToolCalls: false).unified == .error)
         #expect(ChatFinish.decode("eos", hasToolCalls: false).unified == .other)
     }
+
+    @Test func aToolResultsImageGoesToTheUserMessageAfterTheToolMessages() throws {
+        let image = WirePart.image(WireMedia(source: .url("https://x/shot.png")))
+        func request(then last: [WireMessage]) -> WireRequest {
+            WireRequest(model: "m", messages: [
+                WireMessage(role: .user, parts: [.text(WireText("look"))], contentForm: .string),
+                WireMessage(role: .assistant, parts: [
+                    .toolCall(WireToolCall(id: "c1", name: "shot", arguments: "{}")), .toolCall(WireToolCall(id: "c2", name: "ls", arguments: "{}")),
+                ], contentForm: .null),
+                WireMessage(role: .tool, parts: [.toolResult(WireToolResult(callID: "c1", content: [.text(WireText("done")), image], contentForm: .parts))]),
+                WireMessage(role: .tool, parts: [.toolResult(WireToolResult(callID: "c2", content: [.text(WireText("a b"))], contentForm: .string))]),
+            ] + last, source: .anthropicMessages)
+        }
+        let followed = ChatCompletionsCodec.buildRequest(request(then: [
+            WireMessage(role: .user, parts: [.text(WireText("and?"))], contentForm: .string),
+        ]))
+        let messages = try #require(followed.json["messages"]?.arrayValue)
+        #expect(messages.map { $0["role"]?.stringValue } == ["user", "assistant", "tool", "tool", "user"])
+        #expect(messages[2]["content"] == .string("done\n" + ChatEncode.toolMediaNote))
+        #expect(messages[3]["content"] == "a b")
+        let moved = try #require(messages[4]["content"]?.arrayValue)
+        #expect(moved.map { $0["type"]?.stringValue } == ["text", "image_url", "text"])
+        #expect(moved[0]["text"] == "[From the result of tool call c1:]")
+        #expect(moved[2]["text"] == "and?")
+        #expect(followed.warnings.contains { $0.code == .adjusted && $0.path == "messages" })
+
+        let last = try #require(ChatCompletionsCodec.buildRequest(request(then: [])).json["messages"]?.arrayValue)
+        #expect(last.map { $0["role"]?.stringValue } == ["user", "assistant", "tool", "tool", "user"])
+    }
+
+    @Test func aToolCallIDTooLongForOpenAIIsBound() throws {
+        let long = "call-" + String(repeating: "a", count: 40) + "__fc_" + String(repeating: "b", count: 40)
+        var request = WireRequest(model: "m", messages: [
+            WireMessage(role: .assistant, parts: [.toolCall(WireToolCall(id: long, name: "f", arguments: "{}")), .toolCall(WireToolCall(id: "c2", name: "f", arguments: "{}"))]),
+            WireMessage(role: .tool, parts: [.toolResult(WireToolResult(callID: long, content: [.text(WireText("ok"))], contentForm: .string))]),
+        ])
+        WireTransforms.boundToolCallIDs(&request)
+        guard case .toolCall(let call) = request.messages[0].parts[0], case .toolCall(let short) = request.messages[0].parts[1],
+              case .toolResult(let result) = request.messages[1].parts[0]
+        else {
+            Issue.record("parts changed kind")
+            return
+        }
+        #expect(call.id.utf8.count == 37 && call.id.hasPrefix("call_"))
+        #expect(result.callID == call.id)
+        #expect(short.id == "c2")
+        #expect(WireTransforms.boundToolCallID(long) == call.id)
+    }
 }

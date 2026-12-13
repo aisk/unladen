@@ -55,6 +55,11 @@ public enum ProfileTransform: String, Hashable, Sendable, CaseIterable {
     /// id; its own reply ids are valid everywhere, so replies need no
     /// mapping back.
     case mistralToolIDs
+    /// A tool call id longer than 64 characters (another vendor's, in
+    /// carried-over history) becomes a shorter one derived from a hash of
+    /// it, on its call and its result alike: OpenAI's Chat and Responses
+    /// schemas refuse a longer one. Only for those targets.
+    case boundToolCallIDs
     /// Fits a request to what OpenAI's API takes with a ChatGPT sign-in's
     /// token ("Sign in with ChatGPT"): not stored, no output limit, none of
     /// the Responses fields it refuses, `system` messages as `developer`,
@@ -122,6 +127,9 @@ extension ProfileTransform {
             WireTransforms.dropUnsupportedParams(&request, profile: context.profile, warnings: &outcome.warnings)
         case .mistralToolIDs:
             WireTransforms.mistralToolIDs(&request)
+        case .boundToolCallIDs:
+            guard context.target == .chatCompletions || context.target == .responses else { return }
+            WireTransforms.boundToolCallIDs(&request)
         case .chatgptSubscription:
             guard context.target == .responses else { return }
             WireTransforms.chatgptSubscription(&request, warnings: &outcome.warnings)
