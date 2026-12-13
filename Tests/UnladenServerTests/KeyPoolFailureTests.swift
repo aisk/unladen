@@ -292,6 +292,32 @@ private func keyScope(_ secret: String) -> HealthScope { .key(provider: "togethe
         #expect(upstream.requests.count == 2)
     }
 
+    @Test func aModelTheRelayDoesNotKnowMovesToTheNextKey() async throws {
+        let upstream = MockUpstream([
+            { _ in reply(status: .badRequest, #"{"error":{"message":"上游不认识这个模型","type":"invalid_request_error","code":"invalid_model"}}"#) },
+            { _ in reply(fixture("Chat/responses/text.json")) },
+        ])
+        try await makeApp(makeGateway(upstream, keys: keys)).test(.router) { client in
+            let response = try await client.post("/v1/chat/completions", ClientRequest.chat(model: "x"))
+            #expect(response.status == .ok)
+        }
+        #expect(upstream.requests.count == 2)
+    }
+
+    @Test func aRefusalOnLegalGroundsMovesOnAndRestsNothing() async throws {
+        let upstream = MockUpstream([
+            { _ in reply(status: .unavailableForLegalReasons, #"{"error":{"message":"refused"}}"#) },
+            { _ in reply(fixture("Chat/responses/text.json")) },
+        ])
+        let gateway = makeGateway(upstream, keys: keys)
+        try await makeApp(gateway).test(.router) { client in
+            let response = try await client.post("/v1/chat/completions", ClientRequest.chat(model: "x"))
+            #expect(response.status == .ok)
+        }
+        #expect(upstream.requests.count == 2)
+        #expect(gateway.health.snapshot().cooldowns.isEmpty)
+    }
+
     @Test func stalledStreamEndsWithAnErrorAndCools() async throws {
         let upstream = MockUpstream { _ in
             reply(streaming: AsyncStream { continuation in

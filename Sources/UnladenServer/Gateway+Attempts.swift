@@ -62,11 +62,12 @@ extension Gateway {
 
     /// Statuses after which the next candidate is tried: rate limits,
     /// server errors, timeouts, key problems and a model the key cannot
-    /// reach (another key may work). Other 4xx are the request's fault and
-    /// end it.
+    /// reach (another key may work), and a refusal on legal grounds (451,
+    /// which another vendor may not share). Other 4xx are the request's
+    /// fault and end it.
     static func isRetryable(_ status: Int) -> Bool {
         switch status {
-        case 401, 402, 403, 404, 408, 409, 425, 429: true
+        case 401, 402, 403, 404, 408, 409, 425, 429, 451: true
         case 500..<600: true
         default: false
         }
@@ -241,7 +242,7 @@ extension Gateway {
                         outcome = "401: trying again with a refreshed token"
                         continue
                     }
-                    guard Self.isRetryable(status) else { return .failure(.upstream(candidate, http)) }
+                    guard Self.isRetryable(status) || Self.saysModelUnknown(http) else { return .failure(.upstream(candidate, http)) }
                     recordFailure(http, of: candidate, log: log)
                     last = .upstream(candidate, http)
                     if status >= 500 {
@@ -327,6 +328,10 @@ extension Gateway {
         case 403: health.recordFailure(key, base: HealthStore.maxCooldown, reason: reason)
         case 429: health.recordFailure(key, base: HealthStore.rateLimitCooldown, retryAfter: retryAfter, reason: reason)
         case 404: health.recordFailure(candidate.modelScope, base: HealthStore.maxCooldown, reason: reason)
+        case 400 where Self.saysModelUnknown(http):
+            health.recordFailure(candidate.modelScope, base: HealthStore.maxCooldown, reason: "400: model unknown")
+        // The request was refused, not the key or the model: nothing rests.
+        case 451: break
         default:
             health.recordFailure(candidate.modelScope, base: HealthStore.failureCooldown, retryAfter: retryAfter, reason: reason)
         }
@@ -355,6 +360,13 @@ extension Gateway {
             return error.message
         }
         return "\(error.message) (\(code))"
+    }
+
+    /// Whether a 400 says the upstream does not know the model (a relay's
+    /// `"code":"invalid_model"` when the request lands on a channel without
+    /// it): like a 404, another candidate may serve it.
+    static func saysModelUnknown(_ http: UpstreamHTTPError) -> Bool {
+        http.status.code == 400 && String(decoding: http.body, as: UTF8.self).contains("invalid_model")
     }
 
     /// Whether an error body says the account is disabled or suspended for
