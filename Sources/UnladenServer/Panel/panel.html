@@ -96,14 +96,17 @@
             </template>
           </ul>
           <ul class="navbar-nav flex-grow-0 mt-auto pb-lg-3">
-            <template x-for="l in languages.filter(l => l.id !== language)" :key="l.id">
-              <li class="nav-item">
-                <a class="nav-link" href="#" @click.prevent="setLanguage(l.id)">
-                  <span class="nav-link-icon d-md-none d-lg-inline-block"><i class="ti ti-language"></i></span>
-                  <span class="nav-link-title" x-text="l.label"></span>
-                </a>
-              </li>
-            </template>
+            <li class="nav-item dropdown">
+              <a class="nav-link dropdown-toggle" href="#" data-bs-toggle="dropdown" data-bs-auto-close="true" role="button" aria-expanded="false">
+                <span class="nav-link-icon d-md-none d-lg-inline-block"><i class="ti ti-language"></i></span>
+                <span class="nav-link-title" x-text="languages.find(l => l.id === language).label"></span>
+              </a>
+              <div class="dropdown-menu">
+                <template x-for="l in languages.filter(l => l.id !== language)" :key="l.id">
+                  <a class="dropdown-item" href="#" @click.prevent="setLanguage(l.id)" x-text="l.label"></a>
+                </template>
+              </div>
+            </li>
             <li class="nav-item">
               <a class="nav-link" href="#" @click.prevent="setTheme(theme === 'dark' ? 'light' : 'dark')">
                 <span class="nav-link-icon d-md-none d-lg-inline-block"><i class="ti" :class="theme === 'dark' ? 'ti-sun' : 'ti-moon'"></i></span>

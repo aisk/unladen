@@ -8,7 +8,7 @@ Linux 上只依赖 FoundationEssentials，不引入完整的 Foundation：完整
 
 # 控制面板
 
-界面文字用英文写在 `Sources/UnladenServer/Panel/panel.html`/`panel.js` 里；新增或修改界面文字时，同时在 `Panel/i18n.js` 里补上中文对照（带变量的句子用正则条目）。
+界面文字用英文写在 `Sources/UnladenServer/Panel/panel.html`/`panel.js` 里；新增或修改界面文字时，同时在 `Panel/i18n.js` 里补上简体中文、繁体中文和日文三张对照表（带变量的句子用正则条目），各表的条目和顺序保持一致。繁体中文按台湾的用词意译，不逐字转换；日文里汉字词和片假名词都通用时用汉字词。
 
 # 密钥
 
