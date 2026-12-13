@@ -86,6 +86,12 @@ extension Gateway {
     /// rests the key, and one that is the request's fault ends the request
     /// as a 400 would.
     ///
+    /// A 400 or 422 that names something of the request the upstream will
+    /// not take (a temperature, an effort level, an output limit over its
+    /// own, thinking switched off, reasoning another upstream signed) is
+    /// asked again once without it (``Refit``), and what it says of the
+    /// model is remembered for later requests.
+    ///
     /// With `strict`, a candidate whose request would lose something
     /// (``WireWarning/isEscalatedWhenStrict``, judged on the decoding
     /// warnings and its own transform and encoding warnings) is skipped
@@ -121,6 +127,8 @@ extension Gateway {
         // Sign-in tokens OpenAI turned away: the account is tried once more
         // with a refreshed one.
         var rejected: [String: String] = [:]
+        // What each candidate's refusals asked this request to go without.
+        var refitted: [Candidate: [Refit]] = [:]
         var retries = 0
         var pending: Duration?
         /// Puts `candidate` back to be tried again after a pause, when
@@ -176,6 +184,8 @@ extension Gateway {
             )
             let prepared: UpstreamRequest
             do {
+                var request = request
+                for refit in learned.refits(for: candidate) + (refitted[candidate] ?? []) { refit.apply(to: &request) }
                 prepared = try call.prepare(request, stream: stream, clientHeaders: clientHeaders)
             } catch {
                 last = .gateway(status: 500, message: "cannot call \(candidate.reference): \(error)", candidate: candidate)
@@ -240,6 +250,17 @@ extension Gateway {
                         remaining.insert(candidate, at: remaining.startIndex)
                         last = .upstream(candidate, http)
                         outcome = "401: trying again with a refreshed token"
+                        continue
+                    }
+                    // A refusal that names what it will not take: once more without it.
+                    let refits = Refit.read(status: status, body: http.body, sent: prepared.wire)
+                        .filter { refit in refitted[candidate]?.contains { $0.kind == refit.kind } != true }
+                    if !refits.isEmpty {
+                        refitted[candidate, default: []] += refits
+                        learned.learn(refits, for: candidate)
+                        remaining.insert(candidate, at: remaining.startIndex)
+                        last = .upstream(candidate, http)
+                        outcome = "\(status): asked again " + refits.map(\.note).joined(separator: ", ")
                         continue
                     }
                     guard Self.isRetryable(status) || Self.saysModelUnknown(http) else { return .failure(.upstream(candidate, http)) }

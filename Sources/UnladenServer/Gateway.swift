@@ -31,6 +31,8 @@ struct Gateway: Sendable {
     var quotas = QuotaReader()
     /// The target that last answered each conversation.
     var placements = Placements()
+    /// What refusals have taught about upstreams' models.
+    var learned = LearnedRefits()
     /// Waits before a candidate is tried again: a sleep, which tests
     /// replace.
     var pause: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }

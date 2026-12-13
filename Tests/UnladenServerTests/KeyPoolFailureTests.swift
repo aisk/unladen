@@ -430,6 +430,47 @@ private func keyScope(_ secret: String) -> HealthScope { .key(provider: "togethe
         #expect(HealthStore.planReset(Array(#"{"error":{"message":"Rate limit reached"}}"#.utf8), now: now) == nil)
     }
 
+    @Test func aRefusedTemperatureIsLeftOutAndRemembered() async throws {
+        let refusal = #"{"error":{"message":"Unsupported parameter: 'temperature' is not supported with this model.","type":"invalid_request_error"}}"#
+        let upstream = MockUpstream([
+            { _ in reply(status: .badRequest, refusal) },
+            { _ in reply(fixture("Chat/responses/text.json")) },
+            { _ in reply(fixture("Chat/responses/text.json")) },
+        ])
+        let gateway = makeGateway(upstream, keys: ["together": ["k1"]])
+        let body = #"{"model":"x","temperature":0.2,"messages":[{"role":"user","content":"hi"}]}"#
+        try await makeApp(gateway).test(.router) { client in
+            for _ in 0..<2 {
+                let response = try await client.execute(
+                    uri: "/v1/chat/completions", method: .post, headers: [.contentType: "application/json"], body: ByteBuffer(string: body),
+                )
+                #expect(response.status == .ok)
+            }
+        }
+        let sent = try upstream.requests.map { try JSONValue(parsing: $0.body)["temperature"] }
+        #expect(sent == [0.2, nil, nil])
+    }
+
+    @Test func whatARefusalAsksFor() {
+        var request = WireRequest(model: "m", messages: [WireMessage(role: .user, parts: [.text(WireText("hi"))])])
+        request.maxOutputTokens = 384_000
+        request.reasoning = WireReasoningConfig(effort: "xhigh")
+        func read(_ body: String, status: Int = 400) -> [Refit] { Refit.read(status: status, body: Array(body.utf8), sent: request) }
+        #expect(read("max_tokens: Input should be less than or equal to 128000", status: 422) == [.outputLimit(128_000)])
+        #expect(read("不支持的 reasoning.effort: 'xhigh' (可选: high, low, medium, minimal)") == [.effort("high")])
+        #expect(read("Unsupported value: reasoning_effort") == [.effort("high")])
+        #expect(read("Unsupported parameter: 'temperature'").isEmpty)
+        #expect(read("This model's maximum context length is 128000 tokens, max_tokens too large").isEmpty)
+        #expect(read("max_tokens too large: 128000", status: 500).isEmpty)
+        request.reasoning = WireReasoningConfig(enabled: false)
+        #expect(read("Reasoning is mandatory for this endpoint and cannot be disabled.") == [.thinkingLeftOn])
+        request.reasoning = nil
+        request.messages.append(WireMessage(role: .assistant, parts: [.reasoning(WireReasoning(text: "t", encrypted: "abc", origin: "openai"))]))
+        #expect(read("litellm.BadRequestError: BedrockException - invalid encrypted reasoning") == [.withoutSignedReasoning])
+        Refit.withoutSignedReasoning.apply(to: &request)
+        #expect(request.messages[1].parts == [.reasoning(WireReasoning(text: "t"))])
+    }
+
     @Test func cooldownsDoubleAndRetryAfterWins() {
         let health = HealthStore()
         let scope = keyScope("k1")
