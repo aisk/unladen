@@ -178,10 +178,15 @@
         for (key, value) in message where !Self.knownMessageKeys.contains(key) {
             metadata.extra[key] = value
         }
-        if case .array(let content)? = message["content"], !content.isEmpty {
-            warnings.append(WireWarning(.droppedContent, "content in message_start is not carried", path: "message.content"))
-        }
         events.append(.responseMetadata(metadata))
+        // A resumed reply begins with the blocks it already has (tool calls
+        // put off, server tool results): each is a whole block.
+        if case .array(let content)? = message["content"] {
+            for (index, block) in content.enumerated() {
+                blockStart(["index": .number(JSONNumber(index)), "content_block": block], into: &events)
+                if blocks[index] != nil { blockStop(index, into: &events) }
+            }
+        }
     }
 
     /// A relay that skips `message_start` still gets metadata first.

@@ -252,6 +252,26 @@ private let streamFixtures = (try? Fixtures.names("Anthropic/streams", extension
         #expect(text == expected)
     }
 
+    @Test func blocksAResumedReplyBeginsWithAreCarried() throws {
+        func event(_ name: String, _ data: String) -> SSEElement { .event(SSEEvent(event: name, data: data)) }
+        let (events, warnings) = try decodeAnthropicStream([
+            event("message_start", #"{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"claude","content":[{"type":"tool_use","id":"toolu_1","name":"f","input":{"a":1}}],"usage":{"input_tokens":1,"output_tokens":0}}}"#),
+            event("content_block_start", #"{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#),
+            event("content_block_delta", #"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hi"}}"#),
+            event("content_block_stop", #"{"type":"content_block_stop","index":0}"#),
+            event("message_delta", #"{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":2}}"#),
+            event("message_stop", #"{"type":"message_stop"}"#),
+        ])
+        #expect(warnings.isEmpty)
+        let calls = events.compactMap { event -> WireToolCall? in
+            if case .toolCall(_, let call) = event { return call }
+            return nil
+        }
+        #expect(calls.map(\.name) == ["f"])
+        #expect(calls.first?.arguments == #"{"a":1}"#)
+        #expect(events.contains { if case .textDelta(_, "Hi") = $0 { true } else { false } })
+    }
+
     @Test func invalidJSONInStreamThrows() {
         var decoder = AnthropicMessagesStreamDecoder()
         #expect(throws: WireDecodingError.self) {
