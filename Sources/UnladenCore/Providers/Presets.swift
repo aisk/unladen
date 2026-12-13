@@ -115,21 +115,29 @@ public enum Presets {
 
     /// OpenAI reasoning families. GPT-5.2's levels go to every later
     /// generation (5.3 and on, 6 and on).
-    static func openAIRules(prefix: String) -> [ModelRule] {
+    ///
+    /// From GPT-5.4 on, Chat Completions refuses function tools while the
+    /// model reasons ("Function tools with reasoning_effort are not
+    /// supported"): `recent`, when given, is the protocol those models are
+    /// called with instead.
+    static func openAIRules(prefix: String, recent: APIProtocol? = nil) -> [ModelRule] {
         let reasoning = Profile(
             supportsReasoning: true,
             unsupportedParameters: [.temperature, .topP, .presencePenalty, .frequencyPenalty],
             reasoningControl: .effort,
         )
         let latest = Profile(effortLevels: ["none", "low", "medium", "high", "xhigh"]).merged(over: reasoning)
+        let recentModels = Profile(forcedProtocol: recent).merged(over: latest)
         return [
             ModelRule(.prefix(prefix + "gpt-5"), Profile(effortLevels: ["minimal", "low", "medium", "high"]).merged(over: reasoning)),
             // The ChatGPT model (`gpt-5-chat-latest`): no reasoning, sampling
             // parameters as usual.
             ModelRule(.prefix(prefix + "gpt-5-chat"), Profile(supportsReasoning: false)),
             ModelRule(.prefix(prefix + "gpt-5.1"), Profile(effortLevels: ["none", "low", "medium", "high"]).merged(over: reasoning)),
+            // Of two generation rules that fit, the first one wins.
+            ModelRule(.generation(prefix + "gpt-5.", from: 4), recentModels),
             ModelRule(.generation(prefix + "gpt-5.", from: 2), latest),
-            ModelRule(.generation(prefix + "gpt-", from: 6), latest),
+            ModelRule(.generation(prefix + "gpt-", from: 6), recentModels),
             ModelRule(.prefix(prefix + "o1"), Profile(effortLevels: ["low", "medium", "high"]).merged(over: reasoning)),
             ModelRule(.prefix(prefix + "o3"), Profile(effortLevels: ["low", "medium", "high"]).merged(over: reasoning)),
             ModelRule(.prefix(prefix + "o4"), Profile(effortLevels: ["low", "medium", "high"]).merged(over: reasoning)),
@@ -148,7 +156,7 @@ public enum Presets {
                      forwardedHeaders: ["openai-organization", "openai-project"],
                      defaults: Profile(maxTokensField: .maxCompletionTokens, transforms: base)),
         ],
-        models: openAIRules(prefix: ""),
+        models: openAIRules(prefix: "", recent: .responses),
     ))
 
     /// A ChatGPT plan used through OpenAI's API, as OpenAI's "Sign in with

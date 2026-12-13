@@ -189,6 +189,17 @@ import Testing
         #expect(responses.defaults.maxTokensField == nil)
     }
 
+    @Test func recentOpenAIModelsAreCalledWithResponsesWhateverTheClientSpeaks() throws {
+        for model in ["gpt-5.4", "gpt-5.4-mini", "gpt-5.5", "gpt-5.6-sol", "gpt-6-luna", "gpt-6.3-astra"] {
+            #expect(try Presets.openAI.resolve(model: model, preferring: .chatCompletions).endpoint.apiProtocol == .responses)
+        }
+        for model in ["gpt-5", "gpt-5.1", "gpt-5.2", "gpt-5.3-codex", "gpt-4o", "o3"] {
+            #expect(try Presets.openAI.resolve(model: model, preferring: .chatCompletions).endpoint.apiProtocol == .chatCompletions)
+        }
+        // A relay translates for itself.
+        #expect(try Presets.openRouter.resolve(model: "openai/gpt-5.5", preferring: .chatCompletions).endpoint.apiProtocol == .chatCompletions)
+    }
+
     @Test func runtimeRegistrationIsAValue() throws {
         var registry = ProviderRegistry.builtIn
         registry.register(Provider(id: "lab", endpoints: [Self.chat]))
