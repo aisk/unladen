@@ -210,7 +210,7 @@ extension Gateway {
                     )
                     outcome = "failed before any content: \(message)"
                     if kind == .refused { return .failure(failure) }
-                    recordFailure(kind, of: candidate, message: message)
+                    recordFailure(kind, of: candidate, message: message, error: error)
                     last = failure
                     if kind == .overloaded || message == Self.endedWithoutContent || message.hasPrefix(Self.endedEarlyPrefix) {
                         tryAgain(candidate)
@@ -260,7 +260,7 @@ extension Gateway {
                     let failure = AttemptFailure.gateway(status: kind.status, message: "\(candidate.reference) failed: \(message)", candidate: candidate)
                     outcome = "error: \(message)"
                     if kind == .refused { return .failure(failure) }
-                    recordFailure(kind, of: candidate, message: message)
+                    recordFailure(kind, of: candidate, message: message, error: streamError)
                     last = failure
                     if kind == .overloaded { tryAgain(candidate) }
                 case .invalidBaseURL(let url):
@@ -312,7 +312,14 @@ extension Gateway {
         let reason = "\(status)"
         switch status {
         case 403 where Self.saysSuspended(http.body):
-            health.recordFailure(key, base: HealthStore.suspendedCooldown, reason: "403: suspended")
+            let base = candidate.signIn == .antigravity ? HealthStore.disabledCooldown : HealthStore.suspendedCooldown
+            health.recordFailure(key, base: base, reason: "403: suspended")
+        // A spent plan that says when it is back rests until then.
+        case 429 where HealthStore.planReset(http.body) != nil:
+            health.recordFailure(
+                key, base: HealthStore.rateLimitCooldown, retryAfter: HealthStore.planReset(http.body),
+                longest: HealthStore.longestPlanRest, reason: "429: plan limit",
+            )
         case 429 where Self.names(http.body, model: candidate.target.model):
             let scope = candidate.keyModelScope ?? key
             health.recordFailure(scope, base: HealthStore.rateLimitCooldown, retryAfter: retryAfter, reason: reason)
@@ -339,9 +346,15 @@ extension Gateway {
 
     /// Records an error a stream carried before any content against what
     /// it is about, as its status would have been.
-    func recordFailure(_ kind: StreamFailure, of candidate: Candidate, message: String) {
+    func recordFailure(_ kind: StreamFailure, of candidate: Candidate, message: String, error: WireStreamError? = nil) {
         let key = candidate.keyScope ?? candidate.modelScope
+        let reset = (kind == .rateLimited || kind == .outOfCredit ? error?.raw : nil).flatMap { HealthStore.planReset($0.encoded()) }
         switch kind {
+        case .rateLimited where reset != nil, .outOfCredit where reset != nil:
+            health.recordFailure(
+                key, base: HealthStore.rateLimitCooldown, retryAfter: reset, longest: HealthStore.longestPlanRest,
+                reason: "plan limit before any content",
+            )
         case .rateLimited:
             let named = Self.names(Array(message.utf8), model: candidate.target.model)
             let scope = named ? candidate.keyModelScope ?? key : key

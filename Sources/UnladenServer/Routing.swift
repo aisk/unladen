@@ -200,6 +200,12 @@ final class HealthStore: Sendable {
     /// After a 403 saying the account is suspended for its terms of
     /// service: an appeal takes longer than any retry.
     static let suspendedCooldown: Duration = .seconds(7200)
+    /// After Google disables an account for its terms of service: it stays
+    /// so, and asking again and again does the account no good. Editing the
+    /// account or a restart has it asked again.
+    static let disabledCooldown: Duration = .seconds(30 * 86400)
+    /// The longest rest a plan's own reset time gives a key.
+    static let longestPlanRest: Duration = .seconds(31 * 86400)
     /// Consecutive 401s after which a key is disabled.
     static let unauthorizedLimit = 2
 
@@ -218,16 +224,16 @@ final class HealthStore: Sendable {
 
     /// Cools `scope`: `base` for a first failure, doubled for each one
     /// after it (up to ``maxCooldown``, or `base` when longer); a
-    /// `retryAfter` the upstream sent replaces the doubling. `reason` says
-    /// what failed, for the panel.
-    func recordFailure(_ scope: HealthScope, base: Duration, retryAfter: Duration? = nil, reason: String = "") {
+    /// `retryAfter` the upstream sent replaces the doubling, up to
+    /// `longest` when given. `reason` says what failed, for the panel.
+    func recordFailure(_ scope: HealthScope, base: Duration, retryAfter: Duration? = nil, longest: Duration? = nil, reason: String = "") {
         let now = ContinuousClock.now
         state.withLockedValue { state in
             var entry = state.entries[scope] ?? Entry(until: now, failures: 0)
             // A failure long after the last one starts the doubling afresh.
             if entry.until + Self.maxCooldown < now { entry.failures = 0 }
             entry.failures += 1
-            let cap = max(base, Self.maxCooldown)
+            let cap = longest ?? max(base, Self.maxCooldown)
             let cooldown: Duration
             if let retryAfter {
                 cooldown = min(retryAfter, cap)
@@ -272,6 +278,28 @@ final class HealthStore: Sendable {
             for key in state.disabled { state.unauthorized.removeValue(forKey: key) }
             state.disabled = []
         }
+    }
+
+    /// When a spent plan says it is back, in an error body: `resets_at`
+    /// (Unix seconds) or `resets_in_seconds`, in the body or its `error`
+    /// (ChatGPT's `usage_limit_reached`), or Zhipu's sentence 「您的限额将在
+    /// 2026-12-13 20:00:00 重置」, on Beijing's clock.
+    static func planReset(_ body: [UInt8], now: Date = Date()) -> Duration? {
+        if case .object(let object)? = try? JSONValue(parsing: body) {
+            for holder in [object["error"]?.objectValue, object].compactMap({ $0 }) {
+                if let seconds = holder["resets_in_seconds"]?.numberValue?.int, seconds > 0 { return .seconds(seconds) }
+                if let at = holder["resets_at"]?.numberValue?.int, let wait = until(Date(timeIntervalSince1970: Double(at)), now: now) {
+                    return wait
+                }
+            }
+        }
+        let text = String(decoding: body, as: UTF8.self)
+        guard let start = text.firstRange(of: "将在"), text[start.upperBound...].firstRange(of: "重置") != nil else { return nil }
+        let stamp = text[start.upperBound...].drop { $0 == " " }.prefix(19)
+        guard stamp.count == 19, let milliseconds = QuotaReader.milliseconds(rfc3339: stamp.replacing(" ", with: "T") + "+08:00") else {
+            return nil
+        }
+        return until(Date(timeIntervalSince1970: Double(milliseconds) / 1000), now: now)
     }
 
     /// A `Retry-After`: seconds, or an HTTP date (`nil` once it has passed).

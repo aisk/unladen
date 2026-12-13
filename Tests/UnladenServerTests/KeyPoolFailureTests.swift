@@ -403,6 +403,33 @@ private func keyScope(_ secret: String) -> HealthScope { .key(provider: "togethe
         #expect(health.reasons[keyScope("k1")] == "403: suspended")
     }
 
+    @Test func aSpentPlanRestsUntilTheResetItNames() async throws {
+        let at = Int(Date().timeIntervalSince1970) + 7200
+        let upstream = MockUpstream([
+            { _ in reply(status: .tooManyRequests, #"{"error":{"type":"usage_limit_reached","message":"limit","resets_at":\#(at)}}"#) },
+            { _ in reply(fixture("Chat/responses/text.json")) },
+        ])
+        let gateway = makeGateway(upstream, keys: keys)
+        try await makeApp(gateway).test(.router) { client in
+            _ = try await client.post("/v1/chat/completions", ClientRequest.chat(model: "x"))
+        }
+        let health = gateway.health.snapshot()
+        let until = try #require(health.cooldowns[keyScope("k1")])
+        #expect(until - health.now > .seconds(7000) && until - health.now <= .seconds(7200))
+        #expect(health.reasons[keyScope("k1")] == "429: plan limit")
+    }
+
+    @Test func resetsAPlanNames() throws {
+        let now = Date(timeIntervalSince1970: 1_797_000_000)
+        #expect(HealthStore.planReset(Array(#"{"error":{"resets_in_seconds":90}}"#.utf8), now: now) == .seconds(90))
+        #expect(HealthStore.planReset(Array(#"{"resets_at":1797000600}"#.utf8), now: now) == .seconds(600))
+        #expect(HealthStore.planReset(Array(#"{"error":{"resets_at":1796000000}}"#.utf8), now: now) == nil)
+        // 2026-12-12 05:20:00 UTC is 13:20:00 in Beijing.
+        let zhipu = #"{"error":{"code":"1308","message":"已达到 5 小时的使用上限。您的限额将在 2026-12-12 14:20:00 重置。"}}"#
+        #expect(HealthStore.planReset(Array(zhipu.utf8), now: Date(timeIntervalSince1970: 1_797_052_800)) == .seconds(3600))
+        #expect(HealthStore.planReset(Array(#"{"error":{"message":"Rate limit reached"}}"#.utf8), now: now) == nil)
+    }
+
     @Test func cooldownsDoubleAndRetryAfterWins() {
         let health = HealthStore()
         let scope = keyScope("k1")
