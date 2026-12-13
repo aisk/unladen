@@ -1,0 +1,23 @@
+{
+  "max_tokens": 128000,
+  "messages": [
+    {
+      "role": "user",
+      "content": [
+        {
+          "text": "How many integers from 1 to 1000 inclusive are divisible by 3 or 5 but not by 7? Work it out carefully, then answer with just the number.",
+          "type": "text"
+        }
+      ]
+    }
+  ],
+  "model": "claude-opus-4-7",
+  "output_config": {
+    "effort": "high"
+  },
+  "stream": true,
+  "thinking": {
+    "type": "adaptive",
+    "display": "summarized"
+  }
+}

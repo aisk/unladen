@@ -757,6 +757,93 @@
       "client": "opencode",
       "scrubClientIDs": true,
       "notes": "OpenCode (Vercel AI SDK, OpenAI-compatible Chat) with its tools."
+    },
+    {
+      "id": "gemini-openai/thinking-usage-stream",
+      "source": "pydantic-ai",
+      "path": "tests/models/cassettes/test_openai_chat_usage/test_gemini_stream_usage_counts_thinking_tokens_left_out_of_completion_tokens.yaml",
+      "interaction": 0,
+      "protocol": "chat"
+    },
+    {
+      "id": "openai/chat-error-tools-with-reasoning-gpt-5.6-sol",
+      "source": "pydantic-ai",
+      "path": "tests/models/cassettes/test_openai/test_chat_completions_function_tools_with_reasoning_provider_400_without_flag[gpt-5.6-sol].yaml",
+      "interaction": 0,
+      "protocol": "chat",
+      "target": "openai/gpt-5.6-sol"
+    },
+    {
+      "id": "zai/tool-stream-turn1",
+      "source": "pydantic-ai",
+      "path": "tests/models/cassettes/test_zai/test_zai_tool_stream_streams_tool_call_arguments[function-tool].yaml",
+      "interaction": 0,
+      "protocol": "chat",
+      "target": "zai/glm-5.2"
+    },
+    {
+      "id": "zai/tool-stream-turn2",
+      "source": "pydantic-ai",
+      "path": "tests/models/cassettes/test_zai/test_zai_tool_stream_streams_tool_call_arguments[function-tool].yaml",
+      "interaction": 1,
+      "protocol": "chat",
+      "target": "zai/glm-5.2"
+    },
+    {
+      "id": "anthropic/tool-cut-off-max-tokens-haiku-5-5",
+      "source": "pydantic-ai",
+      "path": "tests/models/cassettes/test_anthropic/test_anthropic_tool_output_cut_off_by_max_tokens[True].yaml",
+      "interaction": 0,
+      "protocol": "anthropic",
+      "target": "anthropic/claude-haiku-5-5"
+    },
+    {
+      "id": "anthropic/thinking-summary-stream-opus-4-7",
+      "source": "pydantic-ai",
+      "path": "tests/cassettes/test_thinking_summary/test_anthropic_thinking_returns_summaries_by_default.yaml",
+      "interaction": 0,
+      "protocol": "anthropic",
+      "target": "anthropic/claude-opus-4-7"
+    },
+    {
+      "id": "anthropic/advisor-cache-1h-stream",
+      "source": "vercel-ai",
+      "path": "packages/anthropic/src/__fixtures__/anthropic-advisor-cache-1h.chunks.txt",
+      "kind": "chunks",
+      "protocol": "anthropic",
+      "target": "anthropic/claude-sonnet-4-6"
+    },
+    {
+      "id": "subquadratic/encrypted-reasoning-stream",
+      "source": "vercel-ai",
+      "path": "packages/subquadratic/src/__fixtures__/chat-completion-encrypted-reasoning-stream.txt",
+      "kind": "sse",
+      "protocol": "chat",
+      "model": "subq-savant-1.4"
+    },
+    {
+      "id": "meta/responses-tool-call-stream",
+      "source": "vercel-ai",
+      "path": "packages/meta/src/__fixtures__/meta-tool-call.1.chunks.txt",
+      "kind": "chunks",
+      "protocol": "responses",
+      "target": "meta/muse-ember-1.1"
+    },
+    {
+      "id": "meta/responses-reasoning-summary-stream",
+      "source": "vercel-ai",
+      "path": "packages/meta/src/__fixtures__/meta-reasoning-summary-parts.1.chunks.txt",
+      "kind": "chunks",
+      "protocol": "responses",
+      "target": "meta/muse-ember-1.1"
+    },
+    {
+      "id": "xai/responses-mcp-tool-stream",
+      "source": "vercel-ai",
+      "path": "packages/xai/src/responses/__fixtures__/xai-mcp-tool.1.chunks.txt",
+      "kind": "chunks",
+      "protocol": "responses",
+      "target": "xai/grok-4.7"
     }
   ]
 }

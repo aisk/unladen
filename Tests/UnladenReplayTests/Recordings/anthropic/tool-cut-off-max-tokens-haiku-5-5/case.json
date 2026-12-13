@@ -1,0 +1,37 @@
+{
+  "id": "anthropic/tool-cut-off-max-tokens-haiku-5-5",
+  "source": {
+    "repo": "github.com/pydantic/pydantic-ai",
+    "licence": "MIT",
+    "commit": "a7106931",
+    "path": "tests/models/cassettes/test_anthropic/test_anthropic_tool_output_cut_off_by_max_tokens[True].yaml",
+    "interaction": 0
+  },
+  "vendor": "anthropic",
+  "protocol": "anthropic",
+  "status": 200,
+  "target": "anthropic/claude-haiku-5-5",
+  "model": "claude-haiku-5-5",
+  "host": "api.anthropic.com",
+  "path": "/v1/messages?beta=true",
+  "headers": {
+    "content-type": "text/event-stream; charset=utf-8"
+  },
+  "stream": true,
+  "facts": {
+    "text": "",
+    "reasoning": "",
+    "signedReasoning": false,
+    "toolCalls": [
+      {
+        "name": "final_result",
+        "arguments": {}
+      }
+    ],
+    "finish": "max_tokens",
+    "usage": {
+      "input": 579,
+      "output": 40
+    }
+  }
+}

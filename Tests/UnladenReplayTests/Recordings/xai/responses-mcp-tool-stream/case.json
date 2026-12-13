@@ -1,0 +1,27 @@
+{
+  "id": "xai/responses-mcp-tool-stream",
+  "source": {
+    "repo": "github.com/vercel/ai",
+    "licence": "Apache-2.0",
+    "commit": "2c6308e770",
+    "path": "packages/xai/src/responses/__fixtures__/xai-mcp-tool.1.chunks.txt",
+    "note": "one JSON payload per line in the source; SSE framing added by the importer"
+  },
+  "vendor": "xai",
+  "protocol": "responses",
+  "status": 200,
+  "target": "xai/grok-4.7",
+  "model": null,
+  "stream": true,
+  "facts": {
+    "text": "Three topics from the vercel/ai wiki:\n\n1. Overview\n2. Core SDK Functionality\n3. Provider Ecosystem",
+    "reasoning": "",
+    "signedReasoning": true,
+    "toolCalls": [],
+    "finish": "completed",
+    "usage": {
+      "input": 4905,
+      "output": 116
+    }
+  }
+}

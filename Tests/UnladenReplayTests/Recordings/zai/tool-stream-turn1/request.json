@@ -1,0 +1,40 @@
+{
+  "model": "glm-5.2",
+  "stream": true,
+  "messages": [
+    {
+      "role": "user",
+      "content": "Use the weather tool to look up the weather in Paris."
+    }
+  ],
+  "stream_options": {
+    "include_usage": true
+  },
+  "tool_choice": "auto",
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "weather",
+        "description": "",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "city": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "city"
+          ],
+          "type": "object"
+        },
+        "strict": true
+      }
+    }
+  ],
+  "thinking": {
+    "clear_thinking": false
+  },
+  "tool_stream": true
+}

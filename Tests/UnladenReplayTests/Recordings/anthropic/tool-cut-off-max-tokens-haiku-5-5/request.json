@@ -1,0 +1,59 @@
+{
+  "max_tokens": 40,
+  "messages": [
+    {
+      "role": "user",
+      "content": [
+        {
+          "text": "List the 20 largest cities in the world.",
+          "type": "text"
+        }
+      ]
+    }
+  ],
+  "model": "claude-haiku-5-5",
+  "stream": true,
+  "thinking": {
+    "type": "disabled"
+  },
+  "tool_choice": {
+    "type": "any"
+  },
+  "tools": [
+    {
+      "name": "final_result",
+      "description": "The final response which ends this conversation",
+      "input_schema": {
+        "properties": {
+          "cities": {
+            "items": {
+              "$ref": "#/$defs/City"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "cities"
+        ],
+        "type": "object",
+        "$defs": {
+          "City": {
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "country": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "country"
+            ],
+            "type": "object"
+          }
+        }
+      }
+    }
+  ]
+}

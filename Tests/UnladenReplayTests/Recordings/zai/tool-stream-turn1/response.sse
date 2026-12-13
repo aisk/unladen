@@ -1,0 +1,32 @@
+data: {"id":"202612092259558d14af090d5f4162","created":1796828395,"object":"chat.completion.chunk","model":"glm-5.2","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"The"}}]}
+
+data: {"id":"202612092259558d14af090d5f4162","created":1796828395,"object":"chat.completion.chunk","model":"glm-5.2","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":" user wants"}}]}
+
+data: {"id":"202612092259558d14af090d5f4162","created":1796828395,"object":"chat.completion.chunk","model":"glm-5.2","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":" me"}}]}
+
+data: {"id":"202612092259558d14af090d5f4162","created":1796828395,"object":"chat.completion.chunk","model":"glm-5.2","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":" to look"}}]}
+
+data: {"id":"202612092259558d14af090d5f4162","created":1796828395,"object":"chat.completion.chunk","model":"glm-5.2","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":" up the"}}]}
+
+data: {"id":"202612092259558d14af090d5f4162","created":1796828395,"object":"chat.completion.chunk","model":"glm-5.2","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":" weather in"}}]}
+
+data: {"id":"202612092259558d14af090d5f4162","created":1796828395,"object":"chat.completion.chunk","model":"glm-5.2","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":" Paris using"}}]}
+
+data: {"id":"202612092259558d14af090d5f4162","created":1796828395,"object":"chat.completion.chunk","model":"glm-5.2","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":" the weather"}}]}
+
+data: {"id":"202612092259558d14af090d5f4162","created":1796828395,"object":"chat.completion.chunk","model":"glm-5.2","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":" tool."}}]}
+
+data: {"id":"202612092259558d14af090d5f4162","created":1796828395,"object":"chat.completion.chunk","model":"glm-5.2","choices":[{"index":0,"delta":{"content":"","reasoning_content":"","tool_calls":[{"id":"call_ba5762f87a9e4c01bea0e6e0","index":0,"type":"function","function":{"name":"weather","arguments":"{"}}]}}]}
+
+data: {"id":"202612092259558d14af090d5f4162","created":1796828395,"object":"chat.completion.chunk","model":"glm-5.2","choices":[{"index":0,"delta":{"content":"","reasoning_content":"","tool_calls":[{"id":"","index":0,"type":"function","function":{"arguments":"\"city\": "}}]}}]}
+
+data: {"id":"202612092259558d14af090d5f4162","created":1796828395,"object":"chat.completion.chunk","model":"glm-5.2","choices":[{"index":0,"delta":{"content":"","reasoning_content":"","tool_calls":[{"id":"","index":0,"type":"function","function":{"arguments":"\"Paris"}}]}}]}
+
+data: {"id":"202612092259558d14af090d5f4162","created":1796828395,"object":"chat.completion.chunk","model":"glm-5.2","choices":[{"index":0,"delta":{"content":"","reasoning_content":"","tool_calls":[{"id":"","index":0,"type":"function","function":{"arguments":"\"}"}}]}}]}
+
+data: {"id":"202612092259558d14af090d5f4162","created":1796828395,"object":"chat.completion.chunk","model":"glm-5.2","choices":[{"index":0,"delta":{"role":"assistant","content":""}}]}
+
+data: {"id":"202612092259558d14af090d5f4162","created":1796828395,"object":"chat.completion.chunk","model":"glm-5.2","choices":[{"index":0,"finish_reason":"tool_calls","delta":{"role":"assistant","content":""}}],"usage":{"prompt_tokens":164,"completion_tokens":26,"total_tokens":190,"prompt_tokens_details":{"cached_tokens":0},"completion_tokens_details":{"reasoning_tokens":16}}}
+
+data: [DONE]
+

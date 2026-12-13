@@ -1,0 +1,60 @@
+{
+  "model": "glm-5.2",
+  "stream": true,
+  "messages": [
+    {
+      "role": "user",
+      "content": "Use the weather tool to look up the weather in Paris."
+    },
+    {
+      "role": "assistant",
+      "reasoning_content": "The user wants me to look up the weather in Paris using the weather tool.",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "call_ba5762f87a9e4c01bea0e6e0",
+          "type": "function",
+          "function": {
+            "name": "weather",
+            "arguments": "{\"city\":\"Paris\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "call_ba5762f87a9e4c01bea0e6e0",
+      "content": "sunny"
+    }
+  ],
+  "stream_options": {
+    "include_usage": true
+  },
+  "tool_choice": "auto",
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "weather",
+        "description": "",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "city": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "city"
+          ],
+          "type": "object"
+        },
+        "strict": true
+      }
+    }
+  ],
+  "thinking": {
+    "clear_thinking": false
+  },
+  "tool_stream": true
+}

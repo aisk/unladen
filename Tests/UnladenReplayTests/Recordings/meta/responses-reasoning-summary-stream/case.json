@@ -1,0 +1,27 @@
+{
+  "id": "meta/responses-reasoning-summary-stream",
+  "source": {
+    "repo": "github.com/vercel/ai",
+    "licence": "Apache-2.0",
+    "commit": "2c6308e770",
+    "path": "packages/meta/src/__fixtures__/meta-reasoning-summary-parts.1.chunks.txt",
+    "note": "one JSON payload per line in the source; SSE framing added by the importer"
+  },
+  "vendor": "meta",
+  "protocol": "responses",
+  "status": 200,
+  "target": "meta/muse-ember-1.1",
+  "model": null,
+  "stream": true,
+  "facts": {
+    "text": "7, 391",
+    "reasoning": "Applying river-crossing logic and abstract arithmetic under output constraints.Verifying the river-crossing sequence and applying abstract multiplication under output constraints.",
+    "signedReasoning": true,
+    "toolCalls": [],
+    "finish": "completed",
+    "usage": {
+      "input": 59,
+      "output": 978
+    }
+  }
+}

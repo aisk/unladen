@@ -1,0 +1,32 @@
+{
+  "id": "anthropic/thinking-summary-stream-opus-4-7",
+  "source": {
+    "repo": "github.com/pydantic/pydantic-ai",
+    "licence": "MIT",
+    "commit": "a7106931",
+    "path": "tests/cassettes/test_thinking_summary/test_anthropic_thinking_returns_summaries_by_default.yaml",
+    "interaction": 0
+  },
+  "vendor": "anthropic",
+  "protocol": "anthropic",
+  "status": 200,
+  "target": "anthropic/claude-opus-4-7",
+  "model": "claude-opus-4-7",
+  "host": "api.anthropic.com",
+  "path": "/v1/messages?beta=true",
+  "headers": {
+    "content-type": "text/event-stream; charset=utf-8"
+  },
+  "stream": true,
+  "facts": {
+    "text": "**401**",
+    "reasoning": "Numbers divisible by 3 or 5 total 467, but I need to exclude those also divisible by 7, since the problem wants multiples of 3 or 5 but not 7. Computing those divisible by 21 or 35 gives 66, so subtracting leaves 401.\n\n",
+    "signedReasoning": true,
+    "toolCalls": [],
+    "finish": "end_turn",
+    "usage": {
+      "input": 62,
+      "output": 149
+    }
+  }
+}

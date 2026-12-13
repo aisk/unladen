@@ -1,0 +1,31 @@
+{
+  "id": "gemini-openai/thinking-usage-stream",
+  "source": {
+    "repo": "github.com/pydantic/pydantic-ai",
+    "licence": "MIT",
+    "commit": "a7106931",
+    "path": "tests/models/cassettes/test_openai_chat_usage/test_gemini_stream_usage_counts_thinking_tokens_left_out_of_completion_tokens.yaml",
+    "interaction": 0
+  },
+  "vendor": "gemini-openai",
+  "protocol": "chat",
+  "status": 200,
+  "model": "gemini-3.5-flash",
+  "host": "generativelanguage.googleapis.com",
+  "path": "/v1beta/openai/chat/completions",
+  "headers": {
+    "content-type": "text/event-stream"
+  },
+  "stream": true,
+  "facts": {
+    "text": "Tea is a comforting drink enjoyed all around the world. It is made by steeping fragrant leaves in hot water. A warm cup brings a moments of peace to a busy day.",
+    "reasoning": "",
+    "signedReasoning": true,
+    "toolCalls": [],
+    "finish": "stop",
+    "usage": {
+      "input": 8,
+      "output": 36
+    }
+  }
+}

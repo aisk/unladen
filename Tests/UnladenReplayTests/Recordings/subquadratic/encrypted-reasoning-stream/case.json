@@ -1,0 +1,25 @@
+{
+  "id": "subquadratic/encrypted-reasoning-stream",
+  "source": {
+    "repo": "github.com/vercel/ai",
+    "licence": "Apache-2.0",
+    "commit": "2c6308e770",
+    "path": "packages/subquadratic/src/__fixtures__/chat-completion-encrypted-reasoning-stream.txt"
+  },
+  "vendor": "subquadratic",
+  "protocol": "chat",
+  "status": 200,
+  "model": "subq-savant-1.4",
+  "stream": true,
+  "facts": {
+    "text": "391",
+    "reasoning": "rt1.0.JpAW+ggN59zgYUI2fxZScDJiz+IOLC4DnwsLcwZ+NPluN7qEX02xQw==",
+    "signedReasoning": false,
+    "toolCalls": [],
+    "finish": "stop",
+    "usage": {
+      "input": 113,
+      "output": 10
+    }
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "id": "zai/tool-stream-turn1",
+  "source": {
+    "repo": "github.com/pydantic/pydantic-ai",
+    "licence": "MIT",
+    "commit": "a7106931",
+    "path": "tests/models/cassettes/test_zai/test_zai_tool_stream_streams_tool_call_arguments[function-tool].yaml",
+    "interaction": 0
+  },
+  "vendor": "zai",
+  "protocol": "chat",
+  "status": 200,
+  "target": "zai/glm-5.2",
+  "model": "glm-5.2",
+  "host": "api.z.ai",
+  "path": "/api/paas/v4/chat/completions",
+  "headers": {
+    "content-type": "text/event-stream;charset=UTF-8"
+  },
+  "stream": true,
+  "facts": {
+    "text": "",
+    "reasoning": "The user wants me to look up the weather in Paris using the weather tool.",
+    "signedReasoning": false,
+    "toolCalls": [
+      {
+        "name": "weather",
+        "arguments": {
+          "city": "Paris"
+        }
+      }
+    ],
+    "finish": "tool_calls",
+    "usage": {
+      "input": 164,
+      "output": 26
+    }
+  }
+}

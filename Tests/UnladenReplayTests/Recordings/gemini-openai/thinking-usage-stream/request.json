@@ -1,0 +1,13 @@
+{
+  "model": "gemini-3.5-flash",
+  "stream": true,
+  "messages": [
+    {
+      "role": "user",
+      "content": "Write three short sentences about tea."
+    }
+  ],
+  "stream_options": {
+    "include_usage": true
+  }
+}
