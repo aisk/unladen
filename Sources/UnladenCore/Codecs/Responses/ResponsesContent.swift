@@ -320,7 +320,7 @@ enum ResponsesDecode {
         if rawID != nil, hasTextParts || id == nil { _ = reader.raw("id") }
         return WireMessage(
             role: role, parts: content.parts, contentForm: content.form,
-            extra: reader.remaining(quiet: ["status", "id"], warnings: &warnings),
+            extra: reader.remaining(quiet: ["status", "id", "phase"], warnings: &warnings),
         )
     }
 

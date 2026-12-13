@@ -45,6 +45,34 @@ private func echoRequest(_ output: [JSONValue]) -> JSONValue {
         #expect(openai.json["input"]?.arrayValue?.map { $0["type"] } == ["message", "message", "message"])
     }
 
+    @Test func aTranslatedReplysMessagesSayTheirPhase() throws {
+        func phases(_ events: [WireEvent]) -> [JSONValue?] {
+            let (elements, _) = encodeResponsesStream(events)
+            return elements.compactMap { element -> JSONValue?? in
+                guard case .event(let event) = element, let json = try? JSONValue(parsing: event.data),
+                      json["type"] == "response.output_item.done", json["item"]?["type"] == "message" else { return nil }
+                return .some(json["item"]?["phase"])
+            }
+        }
+        let metadata = WireEvent.responseMetadata(WireResponseMetadata(id: "msg_1", model: "claude", source: .anthropicMessages))
+        #expect(phases([
+            metadata,
+            .textStart(id: "t", text: WireText("")), .textDelta(id: "t", delta: "Listing files."), .textEnd(id: "t", text: nil),
+            .toolCall(id: "c", call: WireToolCall(id: "call_1", name: "ls", arguments: "{}")),
+            .finish(WireFinish(reason: WireFinishReason(.toolCalls, raw: "tool_use"))),
+        ]) == ["commentary"])
+        #expect(phases([
+            metadata,
+            .textStart(id: "t", text: WireText("")), .textDelta(id: "t", delta: "Done."), .textEnd(id: "t", text: nil),
+            .finish(WireFinish(reason: WireFinishReason(.stop, raw: "end_turn"))),
+        ]) == ["final_answer"])
+        #expect(phases([
+            metadata,
+            .textStart(id: "t", text: WireText("")), .textDelta(id: "t", delta: "Cut"), .textEnd(id: "t", text: nil),
+            .finish(WireFinish(reason: WireFinishReason(.length, raw: "max_tokens"))),
+        ]) == [nil])
+    }
+
     @Test func nonStreamingRepliesSealToo() throws {
         let reply = try AnthropicMessagesCodec.parseResponse(Fixtures.bytes("Anthropic/responses/thinking_text.json")).value
         let encoded = ResponsesCodec.encodeResponse(reply, defaults: responsesDefaults)

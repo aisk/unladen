@@ -213,7 +213,8 @@ package struct ResponsesStreamEncoder: Sendable {
         flushAll(into: &out)
         var (status, incomplete) = ResponsesFinish.encode(finish.reason, sameProtocol: sameProtocol)
         if !errors.isEmpty { (status, incomplete) = ("failed", nil) }
-        closeItem(status: status == "incomplete" ? "incomplete" : "completed", into: &out)
+        let answered = errors.isEmpty && finish.reason?.unified == .stop
+        closeItem(status: status == "incomplete" ? "incomplete" : "completed", phase: answered ? "final_answer" : nil, into: &out)
 
         var error: JSONValue = .null
         if status == "failed" {
@@ -514,7 +515,7 @@ package struct ResponsesStreamEncoder: Sendable {
     // MARK: Calls
 
     private mutating func openCall(_ call: WireToolCall, into out: inout [SSEElement]) {
-        closeItem(status: "completed", into: &out)
+        closeItem(status: "completed", phase: "commentary", into: &out)
         if let signature = call.signature {
             if ResponsesReplay.acceptsID(origin: call.origin, sameProtocol: sameProtocol, trusted: trusted) {
                 dropOnce("tool-signature", "tool call signature cannot be carried by Responses")
@@ -593,7 +594,10 @@ package struct ResponsesStreamEncoder: Sendable {
         emit("response.output_item.added", ["output_index": number(index), "item": .object(object)], into: &out)
     }
 
-    private mutating func closeItem(status: String, into out: inout [SSEElement]) {
+    /// `phase` is what a message of another protocol's reply is: Codex
+    /// reads a message's `phase` to tell a word on progress before a tool
+    /// call (`commentary`) from the answer (`final_answer`).
+    private mutating func closeItem(status: String, phase: String? = nil, into out: inout [SSEElement]) {
         defer { item = nil }
         guard let current = item, let index = current.index else { return }
         var object = JSONObject()
@@ -604,6 +608,7 @@ package struct ResponsesStreamEncoder: Sendable {
             object["status"] = .string(status)
             object["content"] = .array(current.parts)
             object["role"] = "assistant"
+            if let phase, !sameProtocol { object["phase"] = .string(phase) }
         case .reasoning:
             object["id"] = .string(current.id)
             object["type"] = "reasoning"
