@@ -732,6 +732,64 @@ enum ChatEncode {
         return .object(object)
     }
 
+    /// What a tool message says in place of the media moved out of it.
+    static let toolMediaNote = "[This result's attachments follow in the next user message.]"
+
+    /// Chat takes text alone in a tool message (OpenAI's schema; DeepSeek
+    /// answers "Only text tool outputs are supported"): the images and
+    /// files of a run of tool messages go, each under a line naming its
+    /// call, at the start of the user message after the run, or in one of
+    /// their own there.
+    static func toolMediaAfterToolMessages(_ messages: [JSONValue], warnings: inout [WireWarning]) -> [JSONValue] {
+        func isText(_ part: JSONValue) -> Bool { part["type"]?.stringValue == "text" }
+        guard messages.contains(where: { $0["role"] == "tool" && $0["content"]?.arrayValue?.contains { !isText($0) } == true }) else {
+            return messages
+        }
+        var output: [JSONValue] = []
+        var moved: [JSONValue] = []
+        func flush(before next: JSONValue?) {
+            guard !moved.isEmpty else { return }
+            defer { moved = [] }
+            guard case .object(var user)? = next, user["role"] == "user" else {
+                output.append(["role": "user", "content": .array(moved)])
+                return
+            }
+            switch user["content"] {
+            case .string(let text)?: user["content"] = .array(moved + (text.isEmpty ? [] : [["type": "text", "text": .string(text)]]))
+            case .array(let parts)?: user["content"] = .array(moved + parts)
+            default: user["content"] = .array(moved)
+            }
+            output.append(.object(user))
+        }
+        for message in messages {
+            guard case .object(var tool) = message, tool["role"] == "tool" else {
+                let pending = !moved.isEmpty
+                flush(before: message)
+                if !(pending && message["role"] == "user") { output.append(message) }
+                continue
+            }
+            guard let parts = tool["content"]?.arrayValue, parts.contains(where: { !isText($0) }) else {
+                output.append(message)
+                continue
+            }
+            let id = tool["tool_call_id"]?.stringValue ?? ""
+            moved.append(["type": "text", "text": .string("[From the result of tool call \(id):]")])
+            moved += parts.filter { !isText($0) }
+            let texts = parts.filter(isText)
+            if texts.allSatisfy({ $0.objectValue?.count == 2 }) {
+                // Plain text parts: a string, which every upstream takes.
+                let text = texts.compactMap { $0["text"]?.stringValue }.filter { !$0.isEmpty } + [toolMediaNote]
+                tool["content"] = .string(text.joined(separator: "\n"))
+            } else {
+                tool["content"] = .array(texts + [["type": "text", "text": .string(toolMediaNote)]])
+            }
+            output.append(.object(tool))
+        }
+        flush(before: nil)
+        warnings.append(WireWarning(.adjusted, "attachments of tool results moved to the user message after them", path: "messages"))
+        return output
+    }
+
     /// Encodes one wire message as one or more Chat messages: tool results
     /// become `tool` messages (first, so they follow the assistant turn that
     /// called them), the remaining parts one message of the original role.

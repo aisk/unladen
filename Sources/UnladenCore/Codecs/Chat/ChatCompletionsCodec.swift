@@ -277,7 +277,7 @@ extension ChatCompletionsCodec {
                 path: WirePath.index("messages", i), warnings: &warnings,
             )
         }
-        object["messages"] = .array(messages)
+        object["messages"] = .array(ChatEncode.toolMediaAfterToolMessages(messages, warnings: &warnings))
 
         if let value = request.frequencyPenalty { object["frequency_penalty"] = .number(value) }
         if let value = request.maxOutputTokens {
