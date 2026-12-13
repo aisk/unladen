@@ -2,10 +2,11 @@
 // week, a month), as the providers report it: Antigravity through Code
 // Assist, GLM Coding Plan keys of Zhipu (open.bigmodel.cn) and Z.ai through
 // their monitor API, Kimi Code, MiniMax, OpenCode Go, Command Code and
-// Ollama Cloud plan keys through their usage queries; and what is left to
-// spend on pay-as-you-go accounts that tell a key their balance (DeepSeek,
-// Kimi's API, OpenRouter, StepFun, ModelScope, AiHubMix, and the credits of
-// Command Code and Ollama Cloud). A ChatGPT plan used through OpenAI's API reports none:
+// Ollama Cloud, StepFun Step Plan and Xiaomi MiMo Token Plan keys through
+// their usage queries; and what is left to spend on pay-as-you-go accounts
+// that tell a key their balance (DeepSeek, Kimi's API, OpenRouter, StepFun,
+// ModelScope, AiHubMix, Xiaomi MiMo, and the credits of Command Code and
+// Ollama Cloud). A ChatGPT plan used through OpenAI's API reports none:
 // OpenAI shows it only on chatgpt.com. Read when the panel asks, at most
 // once a minute per account.
 
@@ -150,6 +151,11 @@ final class QuotaReader: Sendable {
         /// An Ollama Cloud key: a plan's included allowance this period; a
         /// key with none shows nothing.
         case ollamaCloud
+        /// A StepFun Step Plan's key: the plan's credits, and the balance
+        /// it spends past them.
+        case stepPlan(host: String, sign: String)
+        /// A Xiaomi MiMo Token Plan's key, at its region's host.
+        case miMoPlan(host: String)
         /// A pay-as-you-go account that tells a key its balance.
         case balance(BalanceQuota.Source)
 
@@ -175,6 +181,10 @@ final class QuotaReader: Sendable {
                 if host == "opencode.ai", base.contains("/go/") { return .openCodeGo }
                 if host == "api.commandcode.ai" { return .commandCode }
                 if host == "ollama.com" { return .ollamaCloud }
+                if case .stepFun(let host, let sign)? = BalanceQuota.Source.of(host: host), bases.contains(where: { $0.contains("/step_plan") }) {
+                    return .stepPlan(host: host, sign: sign)
+                }
+                if host.hasPrefix("token-plan-"), host.hasSuffix(".xiaomimimo.com") { return .miMoPlan(host: host) }
                 if let source = BalanceQuota.Source.of(host: host) { return .balance(source) }
             }
             return nil
@@ -206,6 +216,12 @@ final class QuotaReader: Sendable {
                     quota.plan = plan
                     quota.windows = windows
                     if windows.isEmpty, coding { quota.error = "This key has no Coding Plan." }
+                    // Z.ai sells no booster packs.
+                    if !windows.isEmpty, host == "open.bigmodel.cn",
+                       let (_, reply) = try? await QuotaReader.get("https://\(host)\(GLMQuota.boosterPath)", key: key.secret, transport: gateway.transport),
+                       let pack = GLMQuota.booster(reply) {
+                        quota.windows.append(pack)
+                    }
                 } catch is QuotaReader.Failure where !coding {
                 } catch {
                     quota.error = "\(error)"
@@ -226,6 +242,30 @@ final class QuotaReader: Sendable {
                     quota.windows = try MiniMaxQuota.parse(reply, status: status)
                 } catch is QuotaReader.Failure {
                     // A pay-as-you-go key, told it has no plan, shows nothing.
+                } catch {
+                    quota.error = "\(error)"
+                }
+            case .stepPlan(let host, let sign):
+                do {
+                    let (status, reply) = try await QuotaReader.get(
+                        "https://\(host)/step_plan/v1/usage", bearer: key.secret, transport: gateway.transport,
+                    )
+                    (quota.plan, quota.windows) = try StepPlanQuota.parse(reply, status: status)
+                    if quota.windows.isEmpty { quota.error = "This key has no Step Plan." }
+                } catch {
+                    quota.error = "\(error)"
+                }
+                let source = BalanceQuota.Source.stepFun(host: host, sign: sign)
+                if let (status, reply) = try? await QuotaReader.get(source.address, bearer: key.secret, transport: gateway.transport),
+                   let read = try? source.parse(reply, status: status) {
+                    quota.balance = read.balance
+                }
+            case .miMoPlan(let host):
+                do {
+                    let (status, reply) = try await QuotaReader.get(
+                        "https://\(host)/v1/platform/token_plan", bearer: key.secret, transport: gateway.transport,
+                    )
+                    (quota.plan, quota.windows) = try MiMoQuota.parse(reply, status: status)
                 } catch {
                     quota.error = "\(error)"
                 }
@@ -466,6 +506,114 @@ enum GLMQuota {
         }
         let plan = data["level"]?.stringValue.map { $0.prefix(1).uppercased() + $0.dropFirst() }
         return (plan, windows)
+    }
+
+    /// Where bigmodel.cn's console reads a Coding Plan's booster packs
+    /// (加油包), with the bare key as the authorization.
+    static let boosterPath = "/api/biz/boosterPack/usage/remaining"
+
+    /// Reads
+    ///
+    ///     {"code": 200, "data": {"remainingPercent": 85.5, "totalMagnitude": 30000,
+    ///       "totalBalance": 25650, "unusedPackCount": 1}, "success": true}
+    ///
+    /// The packs' credits are spent once the plan's five hours or week is
+    /// used up. No `remainingPercent` is no packs: `nil`.
+    static func booster(_ reply: JSONValue) -> QuotaWindow? {
+        guard let data = reply["data"], let left = QuotaReader.number(data["remainingPercent"]) else { return nil }
+        var window = QuotaWindow(name: "Booster pack", used: min(max(100 - left, 0), 100))
+        if let total = QuotaReader.number(data["totalMagnitude"]), total > 0 {
+            let balance = QuotaReader.number(data["totalBalance"]) ?? (total * left / 100).rounded()
+            window.detail = "\(Int(max(total - max(balance, 0), 0))) / \(Int(total)) credits"
+        }
+        return window
+    }
+}
+
+// MARK: - StepFun Step Plan
+
+enum StepPlanQuota {
+    /// Reads `GET /step_plan/v1/usage`:
+    ///
+    ///     {"plan": {"state": "known", "family": "token", "name": "Token-Plus-月付",
+    ///        "subscription": {"id": "123456", "expires_at_ms": 1769875200000}},
+    ///      "quota": {"state": "known", "allowed": true, "reason": null, "windows": [],
+    ///        "credit_buckets": [{"type": "subscription", "total": "1600000000", "remaining": "983000000",
+    ///          "used_percent": 38.5625, "resets_at_ms": null, "expires_at_ms": 1769875200000}]}}
+    ///
+    /// The buckets (the plan's month and any refill packs) are spent
+    /// together, so they are one window; it starts again when the plan's
+    /// bucket resets, or else when the subscription ends. With calls not
+    /// `allowed` the plan is spent, whatever the buckets say. An account
+    /// with no plan running has no windows.
+    static func parse(_ reply: JSONValue, status: Int) throws -> (plan: String?, windows: [QuotaWindow]) {
+        guard status == 200, let quota = reply["quota"], quota.objectValue != nil else {
+            throw QuotaReader.Failure(description: BalanceQuota.message(reply) ?? (status == 200 ? "no plan in the reply" : "HTTP \(status)"))
+        }
+        var total = 0.0, left = 0.0, read = false
+        var reset: Int64?
+        for bucket in quota["credit_buckets"]?.arrayValue ?? [] {
+            var all = QuotaReader.number(bucket["total"]), rest = QuotaReader.number(bucket["remaining"])
+            if all == nil || rest == nil {
+                // A bucket told as a share alone.
+                guard let used = QuotaReader.number(bucket["used_percent"]) else { continue }
+                (all, rest) = (100, 100 - min(max(used, 0), 100))
+            }
+            guard let all, let rest else { continue }
+            read = true
+            total += all
+            left += min(max(rest, 0), all)
+            if let at = QuotaReader.milliseconds(bucket["resets_at_ms"]), bucket["type"]?.stringValue == "subscription" || reset == nil {
+                reset = at
+            }
+        }
+        var windows: [QuotaWindow] = []
+        if read {
+            var window = QuotaWindow(
+                name: "Credits", used: total > 0 ? (total - left) / total * 100 : 100,
+                resetsAt: reset ?? QuotaReader.milliseconds(reply["plan"]?["subscription"]?["expires_at_ms"]),
+            )
+            if quota["allowed"]?.boolValue == false { window.used = 100 }
+            window.detail = "\(StepPlanQuota.count(total - left)) / \(StepPlanQuota.count(total)) credits"
+            windows.append(window)
+        }
+        let name = reply["plan"]?["name"]?.stringValue.map { $0.split(separator: " ").joined(separator: " ") }
+        return (name?.isEmpty == false ? name : nil, windows)
+    }
+
+    /// A count of credits, short: 983000000 → "983M".
+    static func count(_ value: Double) -> String {
+        for (size, unit) in [(1e9, "B"), (1e6, "M"), (1e3, "K")] where value >= size {
+            let scaled = (value / size * 10).rounded() / 10
+            return (scaled == scaled.rounded() ? "\(Int(scaled))" : "\(scaled)") + unit
+        }
+        return "\(Int(value.rounded()))"
+    }
+}
+
+// MARK: - Xiaomi MiMo
+
+enum MiMoQuota {
+    /// Reads a Token Plan's `GET /v1/platform/token_plan`:
+    ///
+    ///     {"plan_code": "pro", "period": {"start_at": "2026-12-01 00:00:00", "end_at": "2027-01-01 00:00:00"},
+    ///      "quota": {"total_credits": 1000000, "used_credits": 250000}}
+    ///
+    /// The period's times are UTC.
+    static func parse(_ reply: JSONValue, status: Int) throws -> (plan: String?, windows: [QuotaWindow]) {
+        guard status == 200 else { throw QuotaReader.Failure(description: BalanceQuota.message(reply) ?? "HTTP \(status)") }
+        guard let total = QuotaReader.number(reply["quota"]?["total_credits"]), total > 0,
+              let spent = QuotaReader.number(reply["quota"]?["used_credits"]) else {
+            throw QuotaReader.Failure(description: BalanceQuota.message(reply) ?? "no plan in the reply")
+        }
+        let used = max(spent, 0)
+        let end = reply["period"]?["end_at"]?.stringValue
+        let window = QuotaWindow(
+            name: "Credits", used: min(used / total * 100, 100),
+            resetsAt: end.flatMap { QuotaReader.milliseconds(rfc3339: $0.split(separator: " ").joined(separator: "T") + "Z") },
+            detail: "\(StepPlanQuota.count(used)) / \(StepPlanQuota.count(total)) credits",
+        )
+        return (reply["plan_code"]?.stringValue, [window])
     }
 }
 
@@ -807,6 +955,8 @@ enum BalanceQuota {
         case stepFun(host: String, sign: String)
         case modelScope
         case aiHubMix
+        /// Xiaomi MiMo, pay as you go.
+        case miMo
 
         static func of(host: String) -> Source? {
             switch host {
@@ -818,6 +968,7 @@ enum BalanceQuota {
             case "api.stepfun.ai": .stepFun(host: host, sign: "$")
             case "api-inference.modelscope.cn": .modelScope
             case "aihubmix.com": .aiHubMix
+            case "api.xiaomimimo.com": .miMo
             default: nil
             }
         }
@@ -830,6 +981,7 @@ enum BalanceQuota {
             case .stepFun(let host, _): "https://\(host)/v1/accounts"
             case .modelScope: "https://modelscope.cn/openapi/v1/magicubes/balance"
             case .aiHubMix: "https://aihubmix.com/dashboard/billing/remain"
+            case .miMo: "https://api.xiaomimimo.com/v1/platform/balance"
             }
         }
 
@@ -854,6 +1006,13 @@ enum BalanceQuota {
             case .modelScope:
                 // What running tasks have frozen is not available.
                 return (BalanceQuota.decimals(try amount(reply["data"]?["available_balance"]), places: 0) + " 魔粒", nil)
+            case .miMo:
+                // `total_available` is cash, gifts and the credit line together.
+                let parts = (reply["balance_infos"]?.arrayValue ?? []).compactMap { info in
+                    QuotaReader.number(info["total_available"]).map { money(BalanceQuota.sign(info["currency"]?.stringValue?.uppercased() ?? ""), $0) }
+                }
+                guard !parts.isEmpty else { throw QuotaReader.Failure(description: BalanceQuota.message(reply) ?? "no balance in the reply") }
+                return (parts.joined(separator: " · "), nil)
             case .aiHubMix:
                 // What is left on the key, despite the name; -1, or lately
                 // 100000000: the key has no limit, and the account's balance

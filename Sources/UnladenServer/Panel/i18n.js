@@ -129,6 +129,8 @@ const TRANSLATIONS = {
       'This key has no limit; AiHubMix tells a key only what is left on it.': '这个 key 没有设上限，而 AiHubMix 只告诉 key 它自己还剩多少。',
       "OpenAI shows this plan's usage only on its own site.": 'OpenAI 只在自己的网站上显示这个套餐的用量。',
       'This key has no Coding Plan.': '这个 key 没有 Coding Plan。',
+      'This key has no Step Plan.': '这个 key 没有 Step Plan。',
+      'Booster pack': '加油包',
       'Open the usage page': '打开用量页面',
       'from the environment': '来自环境变量',
       'The key comes from an environment variable, not from the configuration file.': 'key 来自环境变量，不在配置文件里。',

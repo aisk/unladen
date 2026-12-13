@@ -295,6 +295,48 @@ import Testing
 @Suite struct BalanceQuotaTests {
     private func parsed(_ text: String) throws -> JSONValue { try JSONValue(parsing: Array(text.utf8)) }
 
+    @Test func aStepPlansBucketsAreOneWindow() throws {
+        let (plan, windows) = try StepPlanQuota.parse(parsed("""
+            {"plan": {"state": "known", "family": "token", "name": "Token-Plus", "subscription": {"id": "1", "expires_at_ms": 1769875200000}},
+             "quota": {"state": "known", "allowed": true, "reason": null, "windows": [], "credit_buckets": [
+               {"type": "subscription", "total": "1600000000", "remaining": "983000000", "used_percent": 38.5625,
+                "resets_at_ms": null, "expires_at_ms": 1769875200000},
+               {"type": "refill", "total": "400000000", "remaining": "400000000", "resets_at_ms": null}]}}
+            """), status: 200)
+        #expect(plan == "Token-Plus")
+        #expect(windows == [QuotaWindow(name: "Credits", used: 30.85, resetsAt: 1_769_875_200_000, detail: "617M / 2B credits")])
+
+        let none = try StepPlanQuota.parse(parsed("""
+            {"plan": {"state": "known", "family": "none", "name": null, "subscription": null},
+             "quota": {"state": "known", "allowed": false, "reason": "no_active_subscription", "windows": [], "credit_buckets": []}}
+            """), status: 200)
+        #expect(none.plan == nil && none.windows.isEmpty)
+        #expect(throws: QuotaReader.Failure.self) { try StepPlanQuota.parse(parsed(#"{"error": {"message": "invalid key"}}"#), status: 401) }
+    }
+
+    @Test func aMiMoTokenPlanIsItsPeriodsCredits() throws {
+        let (plan, windows) = try MiMoQuota.parse(parsed("""
+            {"plan_code": "pro", "period": {"start_at": "2026-12-01 00:00:00", "end_at": "2027-01-01 00:00:00"},
+             "quota": {"total_credits": 1000000, "used_credits": "250000"}}
+            """), status: 200)
+        #expect(plan == "pro")
+        #expect(windows == [QuotaWindow(name: "Credits", used: 25, resetsAt: 1_798_761_600_000, detail: "250K / 1M credits")])
+        #expect(throws: QuotaReader.Failure.self) { try MiMoQuota.parse(parsed(#"{"quota": {"total_credits": 0}}"#), status: 200) }
+        #expect(try BalanceQuota.Source.miMo.parse(
+            parsed(#"{"balance_infos": [{"currency": "CNY", "total_available": "500.50"}]}"#), status: 200,
+        ).balance == "¥500.50")
+        #expect(throws: QuotaReader.Failure.self) { try BalanceQuota.Source.miMo.parse(parsed(#"{"balance_infos": []}"#), status: 200) }
+    }
+
+    @Test func aCodingPlansBoosterPackIsARowOfItsOwn() throws {
+        let pack = GLMQuota.booster(try parsed("""
+            {"code": 200, "data": {"remainingPercent": 85.5, "totalMagnitude": 30000, "totalBalance": 25650, "unusedPackCount": 1}, "success": true}
+            """))
+        #expect(pack == QuotaWindow(name: "Booster pack", used: 14.5, detail: "4350 / 30000 credits"))
+        #expect(GLMQuota.booster(try parsed(#"{"code": 200, "data": {"unusedPackCount": 0}, "success": true}"#)) == nil)
+        #expect(GLMQuota.booster(try parsed(#"{"code": 200, "data": null}"#)) == nil)
+    }
+
     @Test func deepSeekCurrenciesInAFixedOrder() throws {
         let (balance, detail) = try BalanceQuota.deepSeek(parsed("""
             {"is_available": true, "balance_infos": [
