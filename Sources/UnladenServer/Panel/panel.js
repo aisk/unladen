@@ -65,6 +65,8 @@ const BRANDS = {
   dashscope: ['DashScope', 'alibabacloud-color'], 'dashscope-cn': ['DashScope China', 'alibabacloud-color'], qwencloud: ['Qwen Cloud', 'qwen-color'],
   commandcode: ['Command Code', 'commandcode'], aihubmix: ['AiHubMix', 'aihubmix-color'], '302ai': ['302.AI', 'ai302-color'],
   cherryin: ['CherryIN', 'cherrystudio-color'], pipellm: ['PipeLLM', ''], lmstudio: ['LM Studio', 'lmstudio'],
+  meta: ['Meta Model API', 'meta-color'], teleai: ['TeleAI', ''], nebius: ['Nebius Token Factory', 'nebius'],
+  synthetic: ['Synthetic', ''], aiand: ['ai&', ''], llamacpp: ['llama.cpp', ''],
 };
 let counter = 0;
 // The saves to the file: the last one queued, how many are queued or

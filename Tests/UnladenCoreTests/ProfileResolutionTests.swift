@@ -93,7 +93,7 @@ import Testing
             "mimo-plan-sgp", "mimo-plan-ams", "qianfan", "qianfan-plan", "qianfan-plan-team", "tokenhub", "tokenhub-intl", "tencent-plan",
             "tencent-plan-intl", "huawei-maas", "huawei-plan", "qwen-token-plan", "qwencloud-token-plan", "dashscope", "dashscope-cn",
             "qwencloud", "stepfun", "stepfun-cn", "ark", "ark-agent", "commandcode", "aihubmix", "302ai", "cherryin", "pipellm", "ollama",
-            "lmstudio",
+            "lmstudio", "meta", "teleai", "nebius", "synthetic", "aiand", "llamacpp",
         ])
         for provider in Presets.all {
             #expect(!provider.endpoints.isEmpty)

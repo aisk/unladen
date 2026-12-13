@@ -12,7 +12,7 @@ public enum Presets {
             siliconFlowGlobal, longCat, ollamaCloud, fireworks, nous, miMo, miMoPlan, miMoPlanSingapore, miMoPlanEurope,
             qianfan, qianfanPlan, qianfanPlanTeam, tokenHub, tokenHubGlobal, tencentPlan, tencentPlanGlobal, huaweiMaaS, huaweiPlan,
             qwenTokenPlan, qwenCloudTokenPlan, dashScope, dashScopeChina, qwenCloud, stepFun, stepFunChina, ark, arkAgentPlan,
-            commandCode, aiHubMix, ai302, cherryIN, pipeLLM, ollama, lmStudio,
+            commandCode, aiHubMix, ai302, cherryIN, pipeLLM, meta, teleAI, nebius, synthetic, aiAnd, ollama, lmStudio, llamaCpp,
         ]
     }
 
@@ -693,6 +693,41 @@ public enum Presets {
         + [ModelRule(.prefix("gpt-"), Profile(forcedProtocol: .responses)), ModelRule(.pattern("*"), Profile(forcedProtocol: .chatCompletions))])
 
     // MARK: - Local servers
+
+    /// Meta's Model API: the Muse models, which reason always (`none` is
+    /// refused; the lowest level is `minimal`).
+    public static let meta = vendor("meta", environment: ["META_API_KEY"], site(
+        "meta", openAI: "https://api.meta.ai/v1", responses: true,
+    ), models: [
+        ModelRule(.prefix("muse-"), Profile(
+            supportsReasoning: true, reasoningControl: .effort, effortLevels: ["minimal", "low", "medium", "high", "xhigh"],
+            thinkingStaysOn: .always,
+        )),
+    ])
+
+    /// China Telecom's 星辰 MaaS.
+    public static let teleAI = vendor("teleai", site(
+        "teleai", openAI: "https://api-maas.teleai.com.cn/v1", responses: true, anthropic: "https://api-maas.teleai.com.cn", anthropicBearer: true,
+    ))
+
+    /// Nebius Token Factory: open models by `vendor/model` ids.
+    public static let nebius = vendor("nebius", environment: ["NEBIUS_API_KEY"], site(
+        "nebius", openAI: "https://api.tokenfactory.nebius.com/v1",
+    ))
+
+    public static let synthetic = vendor("synthetic", environment: ["SYNTHETIC_API_KEY"], site(
+        "synthetic", openAI: "https://api.synthetic.new/openai/v1", anthropic: "https://api.synthetic.new/anthropic", anthropicBearer: true,
+    ))
+
+    public static let aiAnd = vendor("aiand", site(
+        "aiand", openAI: "https://api.aiand.com/v1", anthropic: "https://api.aiand.com", anthropicBearer: true,
+    ))
+
+    /// llama.cpp's `llama-server`, on its port since it left 8080.
+    public static let llamaCpp = vendor("llamacpp", [
+        endpoint("llamacpp", .chatCompletions, "http://localhost:9931/v1", auth: EndpointAuth.none),
+        endpoint("llamacpp", .anthropicMessages, "http://localhost:9931", Profile(acceptsUnsignedThinking: true), auth: EndpointAuth.none),
+    ])
 
     public static let lmStudio = vendor("lmstudio", [
         endpoint("lmstudio", .chatCompletions, "http://localhost:1234/v1", auth: EndpointAuth.none),
