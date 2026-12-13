@@ -84,6 +84,21 @@ import Testing
         #expect(try sampling("anthropic/claude-sonnet-4-0") == (0.5, 0.9))
     }
 
+    @Test func instructionsGoInTheInputWhereTheyAreKeptOutOfTheCache() throws {
+        func body(_ reference: String, previous: Bool = false) throws -> JSONValue {
+            try JSONValue(parsing: try prepared(reference) {
+                $0.instructions = [.text(WireText("Be brief."))]
+                if previous { $0.extra["previous_response_id"] = "resp_1" }
+            }.body)
+        }
+        let moved = try body("openai/gpt-6.2-sol")
+        #expect(moved["instructions"] == nil)
+        #expect(moved["input"]?[0]?["role"] == "developer")
+        #expect(moved["input"]?.arrayValue?.count == 2)
+        #expect(try body("openai/gpt-6.1-terra")["instructions"] == "Be brief.")
+        #expect(try body("openai/gpt-6.3-astra", previous: true)["instructions"] == "Be brief.")
+    }
+
     @Test func noReasoningAndUncontrolledReasoningAreDeclared() throws {
         for reference in ["moonshot/kimi-k2-0905-preview", "xai/grok-4", "openai/gpt-5-chat-latest"] {
             let prepared = try prepared(reference) { $0.reasoning = WireReasoningConfig(effort: "high") }

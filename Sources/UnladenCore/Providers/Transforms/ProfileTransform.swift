@@ -66,6 +66,12 @@ public enum ProfileTransform: String, Hashable, Sendable, CaseIterable {
     /// no hosted tools, and a `prompt_cache_key` naming the conversation
     /// when the client gave none. Responses targets only.
     case chatgptSubscription
+    /// Instructions go as a leading `developer` message of the input:
+    /// GPT-6.2 and 6.3 put the top-level `instructions` after `input`,
+    /// outside the cached prefix, and bill them uncached on every turn.
+    /// Not when the request continues a stored response, whose input is
+    /// only what is new. Responses targets only.
+    case instructionsAsInput
 }
 
 /// What a transform needs to know about its target.
@@ -133,6 +139,9 @@ extension ProfileTransform {
         case .chatgptSubscription:
             guard context.target == .responses else { return }
             WireTransforms.chatgptSubscription(&request, warnings: &outcome.warnings)
+        case .instructionsAsInput:
+            guard context.target == .responses else { return }
+            WireTransforms.instructionsAsInput(&request)
         }
     }
 

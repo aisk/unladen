@@ -586,6 +586,17 @@
         }
     }
 
+    // MARK: - instructionsAsInput
+
+    /// See ``ProfileTransform/instructionsAsInput``.
+    public static func instructionsAsInput(_ request: inout WireRequest) {
+        guard let parts = request.instructions, !parts.isEmpty, request.instructionsExtra.isEmpty else { return }
+        for key in ["previous_response_id", "conversation", "prompt"] where !(request.extra[key]?.isNull ?? true) { return }
+        request.messages.insert(WireMessage(role: .developer, parts: parts, contentForm: .parts), at: 0)
+        request.instructions = nil
+        request.instructionsForm = nil
+    }
+
     // MARK: - boundToolCallIDs
 
     /// The longest tool call id OpenAI's schemas take.

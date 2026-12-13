@@ -170,7 +170,10 @@ public enum Presets {
             ModelRule(.generation(prefix + "gpt-", from: 6), levels(withMax, recent: recent)),
             ModelRule(.prefix(prefix + "gpt-6-astra"), levels(always, recent: recent)),
             ModelRule(.prefix(prefix + "gpt-6.1-sol"), levels(always, recent: recent)),
-            ModelRule(.generation(prefix + "gpt-6.", from: 2), levels(always, recent: recent)),
+            // 6.2 and later keep top-level instructions out of the cache.
+            ModelRule(.generation(prefix + "gpt-6.", from: 2), Profile(
+                transforms: recent == nil ? nil : base + [.instructionsAsInput],
+            ).merged(over: levels(always, recent: recent))),
             ModelRule(.prefix(prefix + "o1"), levels(["low", "medium", "high"])),
             ModelRule(.prefix(prefix + "o3"), levels(["low", "medium", "high"])),
             ModelRule(.prefix(prefix + "o4"), levels(["low", "medium", "high"])),
