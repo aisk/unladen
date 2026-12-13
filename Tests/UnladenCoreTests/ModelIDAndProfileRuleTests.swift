@@ -229,18 +229,54 @@ private func rejectsModelID(_ body: () throws(ModelReferenceError) -> ResolvedMo
         }
         #expect(try ProviderRegistry.builtIn.resolve("gemini/gemini-2.5-pro").profile.reasoningControl == .budget)
         // The longer prefix still wins over a generation.
-        #expect(try ProviderRegistry.builtIn.resolve("gemini/gemini-3-pro-preview").profile.effortLevels == ["low", "high"])
+        #expect(try ProviderRegistry.builtIn.resolve("gemini/gemini-3-pro-preview").profile.effortLevels == ["low", "medium", "high"])
+    }
+
+    @Test func geminiThinkingLevelsByModel() throws {
+        func levels(_ model: String) throws -> [String]? { try ProviderRegistry.builtIn.resolve("gemini/" + model).profile.effortLevels }
+        #expect(try levels("gemini-3-flash-preview") == ["minimal", "low", "medium", "high"])
+        #expect(try levels("gemini-3.5-flash") == ["minimal", "low", "medium", "high"])
+        #expect(try levels("gemini-3.1-pro-preview") == ["low", "medium", "high"])
+        #expect(try levels("gemini-3.8-flash") == ["low", "medium", "high"])
+        #expect(try levels("gemini-4-carbon") == ["low", "medium", "high"])
+        #expect(try levels("gemini-4-neon") == ["low", "medium", "high", "xhigh"])
+        #expect(try levels("gemini-flash-latest") == ["low", "medium", "high"])
+        #expect(try ProviderRegistry.builtIn.resolve("gemini/gemini-pro-latest").profile.reasoningControl == .thinkingLevel)
+    }
+
+    @Test func grokEffortByModel() throws {
+        func profile(_ model: String) throws -> Profile { try ProviderRegistry.builtIn.resolve("xai/" + model).profile }
+        #expect(try profile("grok-4").reasoningControl == .uncontrolled)
+        #expect(try profile("grok-4.20-reasoning").reasoningControl == .uncontrolled)
+        let chat = try Presets.xAI.resolve(model: "grok-4.20-non-reasoning", preferring: .chatCompletions).profile
+        #expect(chat.unsupportedParameters?.contains(.stop) == false)
+        #expect(try Presets.xAI.resolve(model: "grok-3", preferring: .chatCompletions).profile.unsupportedParameters?.contains(.stop) == true)
+        #expect(try profile("grok-4.7").effortLevels == ["low", "medium", "high", "xhigh"])
+        #expect(try profile("grok-5").effortLevels == ["low", "medium", "high", "xhigh"])
+        #expect(try profile("grok-3").unsupportedParameters?.contains(.presencePenalty) == true)
     }
 
     @Test func laterGPTGenerationsReason() throws {
-        let levels = ["none", "low", "medium", "high", "xhigh"]
+        func levels(_ reference: String) throws -> [String]? { try ProviderRegistry.builtIn.resolve(reference).profile.effortLevels }
+        let fiveTwo = ["none", "low", "medium", "high", "xhigh"]
         for reference in ["openai/gpt-5.2", "openai/gpt-5.4-mini", "openai/gpt-6", "openrouter/openai/gpt-7-pro"] {
             let profile = try ProviderRegistry.builtIn.resolve(reference).profile
             #expect(profile.reasoningControl == .effort, "\(reference)")
-            #expect(profile.effortLevels == levels, "\(reference)")
             #expect(profile.unsupportedParameters?.contains(.temperature) == true, "\(reference)")
         }
-        #expect(try ProviderRegistry.builtIn.resolve("openai/gpt-5.1").profile.effortLevels == ["none", "low", "medium", "high"])
+        #expect(try levels("openai/gpt-5.1") == ["none", "low", "medium", "high"])
+        #expect(try levels("openai/gpt-5.2") == fiveTwo)
+        #expect(try levels("openai/gpt-5.5") == fiveTwo)
+        #expect(try levels("openai/gpt-5.6-sol") == fiveTwo + ["max"])
+        #expect(try levels("openai/gpt-6-luna") == fiveTwo + ["max"])
+        #expect(try levels("openai/gpt-6.1-terra") == fiveTwo + ["max"])
+        // No `none`: these cannot stop reasoning.
+        for model in ["gpt-6-astra", "gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.3-astra"] {
+            #expect(try levels("openai/" + model) == ["low", "medium", "high", "xhigh", "max"], "\(model)")
+        }
+        #expect(try levels("openai/gpt-5.4-pro") == ["medium", "high", "xhigh"])
+        #expect(try levels("openai/gpt-5-pro") == ["high"])
+        #expect(try levels("openai/gpt-5.2-chat-latest") == ["medium"])
         #expect(try ProviderRegistry.builtIn.resolve("openai/gpt-4o").profile.reasoningControl == nil)
     }
 }

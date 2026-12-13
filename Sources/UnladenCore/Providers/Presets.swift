@@ -113,8 +113,8 @@ public enum Presets {
         ]
     }
 
-    /// OpenAI reasoning families. GPT-5.2's levels go to every later
-    /// generation (5.3 and on, 6 and on).
+    /// OpenAI reasoning families, with the effort levels each takes. A
+    /// generation unknown here gets those of the last one known.
     ///
     /// From GPT-5.4 on, Chat Completions refuses function tools while the
     /// model reasons ("Function tools with reasoning_effort are not
@@ -126,21 +126,63 @@ public enum Presets {
             unsupportedParameters: [.temperature, .topP, .presencePenalty, .frequencyPenalty],
             reasoningControl: .effort,
         )
-        let latest = Profile(effortLevels: ["none", "low", "medium", "high", "xhigh"]).merged(over: reasoning)
-        let recentModels = Profile(forcedProtocol: recent).merged(over: latest)
+        func levels(_ levels: [String], recent: APIProtocol? = nil) -> Profile {
+            Profile(effortLevels: levels, forcedProtocol: recent).merged(over: reasoning)
+        }
+        let fiveTwo = ["none", "low", "medium", "high", "xhigh"]
+        let pro = ["medium", "high", "xhigh"]
+        let withMax = fiveTwo + ["max"]
+        // These cannot stop reasoning.
+        let always = ["low", "medium", "high", "xhigh", "max"]
         return [
-            ModelRule(.prefix(prefix + "gpt-5"), Profile(effortLevels: ["minimal", "low", "medium", "high"]).merged(over: reasoning)),
+            ModelRule(.prefix(prefix + "gpt-5"), levels(["minimal", "low", "medium", "high"])),
+            ModelRule(.prefix(prefix + "gpt-5-codex"), levels(["low", "medium", "high"])),
+            ModelRule(.prefix(prefix + "gpt-5-pro"), levels(["high"])),
             // The ChatGPT model (`gpt-5-chat-latest`): no reasoning, sampling
             // parameters as usual.
             ModelRule(.prefix(prefix + "gpt-5-chat"), Profile(supportsReasoning: false)),
-            ModelRule(.prefix(prefix + "gpt-5.1"), Profile(effortLevels: ["none", "low", "medium", "high"]).merged(over: reasoning)),
+            ModelRule(.prefix(prefix + "gpt-5.1"), levels(["none", "low", "medium", "high"])),
+            // Later ChatGPT models reason at one level.
+            ModelRule(.prefix(prefix + "gpt-5.1-chat"), levels(["medium"])),
+            ModelRule(.prefix(prefix + "gpt-5.2-chat"), levels(["medium"])),
+            ModelRule(.prefix(prefix + "gpt-5.3-chat"), levels(["medium"])),
+            ModelRule(.prefix(prefix + "gpt-5.2-pro"), levels(pro)),
+            ModelRule(.prefix(prefix + "gpt-5.4-pro"), levels(pro, recent: recent)),
             // Of two generation rules that fit, the first one wins.
-            ModelRule(.generation(prefix + "gpt-5.", from: 4), recentModels),
-            ModelRule(.generation(prefix + "gpt-5.", from: 2), latest),
-            ModelRule(.generation(prefix + "gpt-", from: 6), recentModels),
-            ModelRule(.prefix(prefix + "o1"), Profile(effortLevels: ["low", "medium", "high"]).merged(over: reasoning)),
-            ModelRule(.prefix(prefix + "o3"), Profile(effortLevels: ["low", "medium", "high"]).merged(over: reasoning)),
-            ModelRule(.prefix(prefix + "o4"), Profile(effortLevels: ["low", "medium", "high"]).merged(over: reasoning)),
+            ModelRule(.generation(prefix + "gpt-5.", from: 6), levels(withMax, recent: recent)),
+            ModelRule(.generation(prefix + "gpt-5.", from: 4), levels(fiveTwo, recent: recent)),
+            ModelRule(.generation(prefix + "gpt-5.", from: 2), levels(fiveTwo)),
+            ModelRule(.generation(prefix + "gpt-", from: 6), levels(withMax, recent: recent)),
+            ModelRule(.prefix(prefix + "gpt-6-astra"), levels(always, recent: recent)),
+            ModelRule(.prefix(prefix + "gpt-6.1-sol"), levels(always, recent: recent)),
+            ModelRule(.generation(prefix + "gpt-6.", from: 2), levels(always, recent: recent)),
+            ModelRule(.prefix(prefix + "o1"), levels(["low", "medium", "high"])),
+            ModelRule(.prefix(prefix + "o3"), levels(["low", "medium", "high"])),
+            ModelRule(.prefix(prefix + "o4"), levels(["low", "medium", "high"])),
+        ]
+    }
+
+    /// Gemini models that take a thinking level (3 and later; a budget is
+    /// refused), with the levels each takes.
+    static func geminiLevelRules(_ base: Profile = Profile()) -> [ModelRule] {
+        func levels(_ levels: [String]) -> Profile {
+            Profile(reasoningControl: .thinkingLevel, effortLevels: levels).merged(over: base)
+        }
+        let all = ["minimal", "low", "medium", "high"]
+        let fromLow = ["low", "medium", "high"]
+        return [
+            // Of two generation rules that fit, the first one wins.
+            ModelRule(.generation("gemini-", from: 4), levels(fromLow)),
+            ModelRule(.generation("gemini-", from: 3), levels(all)),
+            ModelRule(.prefix("gemini-3-pro"), levels(fromLow)),
+            ModelRule(.prefix("gemini-3.1-pro"), levels(fromLow)),
+            ModelRule(.generation("gemini-3.", from: 7), levels(fromLow)),
+            ModelRule(.prefix("gemini-4-hydrogen"), levels(fromLow + ["xhigh"])),
+            ModelRule(.prefix("gemini-4-neon"), levels(fromLow + ["xhigh"])),
+            // Names that follow the newest model.
+            ModelRule(.prefix("gemini-flash-latest"), levels(fromLow)),
+            ModelRule(.prefix("gemini-flash-lite-latest"), levels(all)),
+            ModelRule(.prefix("gemini-pro-latest"), levels(fromLow)),
         ]
     }
 
@@ -191,19 +233,7 @@ public enum Presets {
             supportsReasoning: true, supportsTools: true, supportsImages: true,
             reasoningControl: .budget, effortBudgets: Profile.standardEffortBudgets,
         )),
-    ], models: [
-        // Gemini 3 and later take a thinking level, and refuse a budget.
-        ModelRule(.generation("gemini-", from: 3), Profile(
-            reasoningControl: .thinkingLevel,
-            effortLevels: ["minimal", "low", "medium", "high"],
-            geminiMissingSignatureFallback: GeminiRequestOptions.skipSignatureValidator,
-        )),
-        ModelRule(.prefix("gemini-3-pro"), Profile(
-            reasoningControl: .thinkingLevel,
-            effortLevels: ["low", "high"],
-            geminiMissingSignatureFallback: GeminiRequestOptions.skipSignatureValidator,
-        )),
-    ])
+    ], models: geminiLevelRules(Profile(geminiMissingSignatureFallback: GeminiRequestOptions.skipSignatureValidator)))
 
     /// An Antigravity subscription, signed in with Google, through Google's
     /// Code Assist backend: Gemini's API inside an envelope of its own,
@@ -447,13 +477,27 @@ public enum Presets {
         endpoint("xai", .responses, "https://api.x.ai/v1"),
         endpoint("xai", .chatCompletions, "https://api.x.ai/v1"),
     ], models: [
-        // Grok 4 reasons always and takes no effort, penalties or stop.
+        // Every Grok refuses penalties, and all but 4.20's non-reasoning
+        // one a stop sequence.
+        ModelRule(.prefix("grok-"), Profile(unsupportedParameters: [.presencePenalty, .frequencyPenalty, .stop])),
+        ModelRule(.prefix("grok-4.20"), Profile(
+            supportsReasoning: true, unsupportedParameters: [.presencePenalty, .frequencyPenalty], reasoningControl: .uncontrolled,
+        )),
+        // Grok 4 reasons always and takes no effort.
         ModelRule(.prefix("grok-4"), Profile(
             supportsReasoning: true,
             unsupportedParameters: [.presencePenalty, .frequencyPenalty, .stop],
             reasoningControl: .uncontrolled,
         )),
-    ])
+    ] + (["grok-4.5", "grok-4.6", "grok-4.7", "grok-4.8", "grok-4.9"].map(ModelMatch.prefix) + [.generation("grok-", from: 5)]).map {
+        // From 4.5 on an effort is taken, and reasoning cannot be stopped.
+        ModelRule($0, Profile(
+            supportsReasoning: true,
+            unsupportedParameters: [.presencePenalty, .frequencyPenalty, .stop],
+            reasoningControl: .effort,
+            effortLevels: ["low", "medium", "high", "xhigh"],
+        ))
+    })
 
     public static let together = vendor("together", environment: ["TOGETHER_API_KEY"], [
         endpoint("together", .chatCompletions, "https://api.together.xyz/v1"),

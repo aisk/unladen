@@ -102,14 +102,20 @@
     /// `parametersJsonSchema`.
     public var parametersKey: String?
 
+    /// The model takes `thinkingLevel` `xhigh` (Gemini 4's larger models);
+    /// otherwise an `xhigh` from another protocol is sent as `high`.
+    public var takesExtraHighThinking: Bool
+
     public init(
         trustedSignatureOrigins: Set<WireSystemID> = ["gemini"],
         missingSignatureFallback: String? = nil,
         parametersKey: String? = nil,
+        takesExtraHighThinking: Bool = false,
     ) {
         self.trustedSignatureOrigins = trustedSignatureOrigins
         self.missingSignatureFallback = missingSignatureFallback
         self.parametersKey = parametersKey
+        self.takesExtraHighThinking = takesExtraHighThinking
     }
 }
 
@@ -499,7 +505,7 @@ extension GeminiCodec {
         }
         mergeNested("toolConfig", into: &toolConfig, request: request, include: include, warnings: &warnings)
         if !toolConfig.isEmpty { object["toolConfig"] = .object(toolConfig) }
-        var config = encodeGenerationConfig(request, include: include, warnings: &warnings)
+        var config = encodeGenerationConfig(request, include: include, extraHigh: options.takesExtraHighThinking, warnings: &warnings)
         mergeNested("generationConfig", into: &config, request: request, include: include, warnings: &warnings)
         if !config.isEmpty { object["generationConfig"] = .object(config) }
 
@@ -600,7 +606,9 @@ extension GeminiCodec {
         }
     }
 
-    private static func encodeGenerationConfig(_ request: WireRequest, include: Bool, warnings: inout [WireWarning]) -> JSONObject {
+    private static func encodeGenerationConfig(
+        _ request: WireRequest, include: Bool, extraHigh: Bool, warnings: inout [WireWarning],
+    ) -> JSONObject {
         var config = JSONObject()
         if let stop = request.stop { config["stopSequences"] = .array(stop.sequences.map { .string($0) }) }
         if let format = request.responseFormat {
@@ -634,7 +642,7 @@ extension GeminiCodec {
         if let value = request.seed { config["seed"] = .number(JSONNumber(value)) }
         if let value = request.presencePenalty { config["presencePenalty"] = .number(value) }
         if let value = request.frequencyPenalty { config["frequencyPenalty"] = .number(value) }
-        if let reasoning = request.reasoning, let thinking = encodeThinking(reasoning, include: include, warnings: &warnings) {
+        if let reasoning = request.reasoning, let thinking = encodeThinking(reasoning, include: include, extraHigh: extraHigh, warnings: &warnings) {
             config["thinkingConfig"] = thinking
         }
         return config
@@ -643,8 +651,11 @@ extension GeminiCodec {
     /// `thinkingConfig`. From another protocol: thinking that is enabled, or
     /// a Responses summary request, asks for thoughts (`includeThoughts`),
     /// since those clients expect to see reasoning; `enabled: false` and
-    /// effort `none` become a zero budget; effort `xhigh` is `high`.
-    private static func encodeThinking(_ reasoning: WireReasoningConfig, include: Bool, warnings: inout [WireWarning]) -> JSONValue? {
+    /// effort `none` become a zero budget; effort `xhigh` is `high` unless
+    /// the model takes it (`extraHigh`).
+    private static func encodeThinking(
+        _ reasoning: WireReasoningConfig, include: Bool, extraHigh: Bool, warnings: inout [WireWarning],
+    ) -> JSONValue? {
         var object = JSONObject()
         var visible = reasoning.visible
         var budget = reasoning.budgetTokens
@@ -656,7 +667,7 @@ extension GeminiCodec {
                 level = nil
             }
             if level == "none" { level = nil }
-            if level == "xhigh" { level = "high" }
+            if level == "xhigh", !extraHigh { level = "high" }
         } else if reasoning.enabled != nil {
             warnings.append(WireWarning(.droppedField, "Gemini thinking has no on/off switch", path: "thinkingConfig"))
         }

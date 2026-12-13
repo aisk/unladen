@@ -197,6 +197,7 @@ public struct UpstreamHTTPError: Error, Hashable, Sendable, CustomStringConverti
                 trustedSignatureOrigins: endpoint.trustedOrigins,
                 missingSignatureFallback: profile.geminiMissingSignatureFallback,
                 parametersKey: profile.geminiSchemaKey?.rawValue,
+                takesExtraHighThinking: profile.effortLevels?.contains("xhigh") == true,
             ))
             suffix = GeminiCodec.path(model: target.model, stream: streams)
         }
