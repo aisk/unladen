@@ -51,8 +51,14 @@ The configuration is JSON with comments and trailing commas, read from `--config
 - **Account pools.** Accounts of one provider form a pool; when one fails, the next one is tried.
 - **Client keys.** Clients present a key from `clients`, and a client can be limited to a subset of the model names.
 - **A control panel at `/admin`**, in English, Chinese (simplified or traditional) or Japanese, once `panel.token` is set, showing requests in flight, recent requests and sessions, token usage by account, client and model, and editing the configuration itself. Every finished request is appended to `~/.local/state/unladen/usage-YYYY-MM.jsonl` (or under `$XDG_STATE_HOME`).
-- **Subscription accounts.** A `chatgpt` account may hold an OpenAI API key, or none. Then it signs in with a ChatGPT account ("Sign in with ChatGPT") and uses that plan through OpenAI's Responses API, for your own use only. An `antigravity` account signs in with Google and uses an Antigravity subscription through Google's Code Assist backend; Google does not offer this to other apps and may suspend an account it sees used outside Antigravity, so use one you can afford to lose. Sign in from the control panel or with `unladen sign-in <provider>`; tokens are kept in `~/.local/state/unladen/logins.json` and refreshed as needed.
+- **Subscription accounts.** A `chatgpt` account may hold an OpenAI API key, or none. Then it signs in with a ChatGPT account ("Sign in with ChatGPT") and uses that plan through OpenAI's Responses API, for your own use only. An `antigravity` account signs in with Google and uses an Antigravity subscription through Google's Code Assist backend; Google does not offer this to other apps and may suspend an account it sees used outside Antigravity, so use one you can afford to lose. Sign in from the control panel or with `unladen sign-in <account>`; tokens are kept in `~/.local/state/unladen/logins.json` and refreshed as needed.
 - **Operational niceties.** `unladen check-config` checks a configuration without serving it. The server reloads its configuration on `SIGHUP` and when it is saved from the panel. `/health` answers `ok` without authentication, which suits a liveness and readiness probe.
+- **Made for coding agents too.** `unladen api <path>` asks the running gateway's panel API (`unladen api status`, `unladen api 'usage?days=7'`), and `unladen config get` and `unladen config patch '<JSON merge patch>'` show and change its configuration without revealing a key. Both take the address and the panel token from the configuration file; `UNLADEN_URL` and `UNLADEN_ADMIN_TOKEN` name another gateway. The skill in [`skills/unladen`](skills/unladen/SKILL.md) teaches an agent to use them. For Claude Code:
+
+  ```sh
+  mkdir -p ~/.claude/skills/unladen
+  curl -fsSL https://raw.githubusercontent.com/aisk/unladen/main/skills/unladen/SKILL.md -o ~/.claude/skills/unladen/SKILL.md
+  ```
 
 It is early work; the routing topology beyond fallback lists and pools is still growing.
 
