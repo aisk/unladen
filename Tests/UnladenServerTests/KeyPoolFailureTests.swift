@@ -338,6 +338,46 @@ private func keyScope(_ secret: String) -> HealthScope { .key(provider: "togethe
         #expect(!refused(#"{"error":{"message":"Invalid API key"}}"#, .internalServerError))
     }
 
+    static let tooManyAtOnce = #"{"error":{"type":"access_terminated_error","message":"You've reached your concurrent request limit. Please wait for your ongoing requests to finish and try again."}}"#
+
+    @Test func tooManyRequestsAtOnceIsARateLimitWhateverItsStatus() async throws {
+        let upstream = MockUpstream([
+            { _ in reply(status: .forbidden, Self.tooManyAtOnce) },
+            { _ in reply(fixture("Chat/responses/text.json")) },
+        ])
+        let gateway = makeGateway(upstream, keys: keys)
+        try await makeApp(gateway).test(.router) { client in
+            let response = try await client.post("/v1/chat/completions", ClientRequest.chat(model: "x"))
+            #expect(response.status == .ok)
+        }
+        let health = gateway.health.snapshot()
+        let until = try #require(health.cooldowns[keyScope("k1")])
+        #expect(until - health.now <= HealthStore.rateLimitCooldown)
+        #expect(health.reasons[keyScope("k1")] == "429")
+    }
+
+    @Test func theOnlyKeyIsAskedAgainAfterTooManyRequestsAtOnce() async throws {
+        let upstream = MockUpstream([
+            { _ in reply(status: .forbidden, Self.tooManyAtOnce) },
+            { _ in reply(fixture("Chat/responses/text.json")) },
+        ])
+        try await makeApp(makeGateway(upstream, keys: ["together": ["k1"]])).test(.router) { client in
+            let response = try await client.post("/v1/chat/completions", ClientRequest.chat(model: "x"))
+            #expect(response.status == .ok)
+        }
+        #expect(upstream.requests.count == 2)
+    }
+
+    @Test func otherRefusalsAreNotOfTooManyAtOnce() {
+        func atOnce(_ body: String) -> Bool {
+            Gateway.saysTooManyAtOnce(UpstreamHTTPError(status: .forbidden, headerFields: [:], body: Array(body.utf8)))
+        }
+        #expect(atOnce("并发请求数过多"))
+        #expect(!atOnce("You've reached your weekly usage limit"))
+        #expect(!atOnce("Your quota is spent; concurrent request packs are sold apart"))
+        #expect(!atOnce("Permission denied"))
+    }
+
     @Test func aRefusalOnLegalGroundsMovesOnAndRestsNothing() async throws {
         let upstream = MockUpstream([
             { _ in reply(status: .unavailableForLegalReasons, #"{"error":{"message":"refused"}}"#) },

@@ -104,8 +104,8 @@ extension Gateway {
     /// The last candidate left is tried again, up to ``retryPauses``'s
     /// count of times, when it fails in a way that may pass: a 5xx, a
     /// connection failure, a stream that ends without content or says the
-    /// upstream is overloaded, or a 429
-    /// whose wait is short. It goes after the pause ``retryPauses`` gives,
+    /// upstream is overloaded, a refusal of too many requests at once, or a
+    /// 429 whose wait is short. It goes after the pause ``retryPauses`` gives,
     /// or the wait the upstream asks for, up to ``longestRetryWait`` (a
     /// longer one ends the request).
     func attempt(
@@ -271,6 +271,8 @@ extension Gateway {
                         tryAgain(candidate, wait: HealthStore.retryAfter(http.retryAfter))
                     } else if status == 429, let wait = HealthStore.retryAfter(http.headerFields) {
                         tryAgain(candidate, wait: wait)
+                    } else if Self.saysTooManyAtOnce(http) {
+                        tryAgain(candidate)
                     }
                 case .decoding(let decoding, _):
                     health.recordFailure(candidate.modelScope, base: HealthStore.failureCooldown, reason: "reply cannot be decoded")
@@ -398,11 +400,25 @@ extension Gateway {
     }
 
     /// `http` with the status its words stand for, when the upstream sent
-    /// another: a refused key told as a 400 is a 401.
+    /// another: a refused key told as a 400 is a 401, and too many requests
+    /// at once told as a 403 a 429.
     static func restated(_ http: UpstreamHTTPError) -> UpstreamHTTPError {
         var http = http
         if saysKeyRefused(http) { http.status = .unauthorized }
+        if http.status == .forbidden, saysTooManyAtOnce(http) { http.status = .tooManyRequests }
         return http
+    }
+
+    /// Whether a refusal is of too many requests at once ("You've reached
+    /// your concurrent request limit. Please wait for your ongoing requests
+    /// to finish", a 403 from Kimi Code), which passes when one of them
+    /// ends, and not of a plan that is spent.
+    static func saysTooManyAtOnce(_ http: UpstreamHTTPError) -> Bool {
+        guard [403, 429].contains(http.status.code), HealthStore.planReset(http.body) == nil else { return false }
+        let text = String(decoding: http.body, as: UTF8.self).lowercased()
+        func says(_ phrases: [String]) -> Bool { phrases.contains { text.firstRange(of: $0) != nil } }
+        return says(["concurrent request", "concurrency limit", "too many concurrent", "并发"])
+            && !says(["quota", "usage limit", "balance", "billing", "daily", "weekly", "monthly", "额度", "余额", "套餐"])
     }
 
     /// Whether a 400 or 422 says the API key was refused, as Google's
