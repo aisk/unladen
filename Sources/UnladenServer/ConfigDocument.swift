@@ -12,6 +12,8 @@ enum ConfigDocument {
         var hash: String
         /// Placeholder → the key it hides.
         var secrets: [String: String]
+        /// The gateway wrote the file, so saving it again loses no comments.
+        var rewritten = false
     }
 
     /// Put at the top of a file the panel writes.
@@ -63,7 +65,7 @@ enum ConfigDocument {
         let root = try ConfigFile.parseJSON(text, file: file).value
         var secrets: [String: String] = [:]
         let document = root.isNull ? .object(JSONObject()) : mask(root, path: [], secrets: &secrets)
-        return Snapshot(document: document, hash: hash(text), secrets: secrets)
+        return Snapshot(document: document, hash: hash(text), secrets: secrets, rewritten: text.hasPrefix(header))
     }
 
     private static func mask(_ value: JSONValue, path: [String], secrets: inout [String: String]) -> JSONValue {
@@ -88,10 +90,14 @@ enum ConfigDocument {
     /// The file's text for `document`, placeholders put back from `secrets`.
     /// Nulls are left out.
     static func text(from document: JSONValue, secrets: [String: String]) throws(ConfigError) -> String {
-        let value = try unmask(document, path: [], secrets: secrets) ?? .object(JSONObject())
+        formatted(try unmask(document, path: [], secrets: secrets) ?? .object(JSONObject())) + "\n"
+    }
+
+    /// `value` in the layout of a file the panel writes.
+    static func formatted(_ value: JSONValue) -> String {
         var output = ""
         write(value, indent: "", into: &output)
-        return output + "\n"
+        return output
     }
 
     private static func unmask(_ value: JSONValue, path: [String], secrets: [String: String]) throws(ConfigError) -> JSONValue? {

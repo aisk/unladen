@@ -27,7 +27,7 @@ struct UnladenCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "unladen",
         abstract: "A lightweight LLM protocol-translating gateway.",
-        subcommands: [Serve.self, CheckConfig.self, SignIn.self],
+        subcommands: [Serve.self, CheckConfig.self, SignIn.self, API.self, EditConfig.self],
         defaultSubcommand: Serve.self,
     )
 

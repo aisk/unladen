@@ -107,11 +107,7 @@ final class ConfigManager: Sendable {
             do throws(ConfigError) {
                 let current = try ConfigDocument.read(try readFile(), file: path)
                 if let baseHash, current.hash != baseHash { return .conflict(hash: current.hash) }
-                let text = ConfigDocument.header + (try ConfigDocument.text(from: document, secrets: current.secrets))
-                let loaded = try ConfigFile.parse(text, file: path, overrides: overrides, environment: environment)
-                guard loaded.gateway.adminToken != nil else {
-                    throw ConfigError(message: "panel.token is needed: without it the panel would lock itself out")
-                }
+                let (text, loaded) = try prepare(document, secrets: current.secrets, path: path)
                 try Self.write(text, to: path)
                 logger.info("configuration saved from the control panel")
                 _ = reloadLocked()
@@ -120,6 +116,26 @@ final class ConfigManager: Sendable {
                 return .invalid(error)
             }
         }
+    }
+
+    /// What saving `document` would warn of, or why it would be refused;
+    /// nothing is written.
+    func check(_ document: JSONValue) throws(ConfigError) -> [String] {
+        let current = try ConfigDocument.read(try readFile(), file: path ?? "config")
+        let loaded = try prepare(document, secrets: current.secrets, path: path ?? "config").loaded
+        return loaded.warnings + exposure(loaded.gateway)
+    }
+
+    /// The file's text for `document`, and the configuration it gives.
+    private func prepare(
+        _ document: JSONValue, secrets: [String: String], path: String,
+    ) throws(ConfigError) -> (text: String, loaded: LoadedConfiguration) {
+        let text = ConfigDocument.header + (try ConfigDocument.text(from: document, secrets: secrets))
+        let loaded = try ConfigFile.parse(text, file: path, overrides: overrides, environment: environment)
+        guard loaded.gateway.adminToken != nil else {
+            throw ConfigError(message: "panel.token is needed: without it the panel would lock itself out")
+        }
+        return (text, loaded)
     }
 
     /// The configuration the file would give with `accounts` (as the
@@ -592,6 +608,7 @@ func addAdminRoutes(to router: Router<GatewayRequestContext>, manager: ConfigMan
             return adminJSON(200, [
                 "path": manager.path.map(JSONValue.string) ?? .null,
                 "hash": .string(snapshot.hash),
+                "rewritten": .bool(snapshot.rewritten),
                 "document": snapshot.document,
             ])
         } catch {
@@ -622,6 +639,23 @@ func addAdminRoutes(to router: Router<GatewayRequestContext>, manager: ConfigMan
         case .conflict(let hash):
             return adminJSON(409, ["error": "the file changed since it was loaded", "hash": .string(hash)])
         case .invalid(let error):
+            return adminJSON(422, ["error": .string(error.message), "location": error.location.map(JSONValue.string) ?? .null])
+        }
+    }
+
+    /// Whether a document would be saved, without saving it:
+    /// `{"document": {…}}`.
+    router.post("/admin/api/config/check") { request, _ in
+        if let denied = adminDenied(request, gateway: gateway) { return denied }
+        var request = request
+        let body = try? await request.collectBody(upTo: 4 << 20)
+        let json = body.flatMap { try? JSONValue(parsing: Array($0.readableBytesView)) }
+        guard let document = json?["document"], document.objectValue != nil else {
+            return adminError(400, "expected {\"document\": {…}}")
+        }
+        do throws(ConfigError) {
+            return adminJSON(200, ["warnings": .array(try manager.check(document).map(JSONValue.string))])
+        } catch {
             return adminJSON(422, ["error": .string(error.message), "location": error.location.map(JSONValue.string) ?? .null])
         }
     }

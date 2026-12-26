@@ -375,6 +375,18 @@ private struct Field {
     }
 }
 
+extension ConfigFile {
+    /// `host:port`, the host without its brackets (and possibly empty).
+    static func hostAndPort(_ text: String) -> (host: String, port: Int)? {
+        guard let colon = text.lastIndex(of: ":"), let port = Int(text[text.index(after: colon)...]), (1...65535).contains(port) else {
+            return nil
+        }
+        var host = String(text[..<colon])
+        if host.hasPrefix("["), host.hasSuffix("]") { host = String(host.dropFirst().dropLast()) }
+        return (host, port)
+    }
+}
+
 /// `${NAME}` in string values, from the environment.
 enum Interpolation {
     struct Failure: Error { var message: String }
@@ -421,11 +433,9 @@ extension ConfigFile {
 
         func listen(_ field: Field, into server: inout ServerSettings) throws(ConfigError) {
             let text = try field.string()
-            guard let colon = text.lastIndex(of: ":"), let port = Int(text[text.index(after: colon)...]),
-                  (1...65535).contains(port)
-            else { throw field.error("expected host:port, such as 127.0.0.1:4141 or [::1]:4141") }
-            var host = String(text[..<colon])
-            if host.hasPrefix("["), host.hasSuffix("]") { host = String(host.dropFirst().dropLast()) }
+            guard let (host, port) = ConfigFile.hostAndPort(text) else {
+                throw field.error("expected host:port, such as 127.0.0.1:4141 or [::1]:4141")
+            }
             guard !host.isEmpty else { throw field.error("the host is missing (0.0.0.0 listens everywhere)") }
             server.host = host
             server.port = port
