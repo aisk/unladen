@@ -2,7 +2,6 @@
 // from the command line, by people, scripts and coding agents.
 
 import ArgumentParser
-import AsyncHTTPClient
 #if canImport(FoundationEssentials)
 import FoundationEssentials
 #else
@@ -40,10 +39,7 @@ struct GatewayOptions: ParsableArguments {
     func withClient(_ body: (AdminClient) async throws(AdminFailure) -> Void) async throws {
         do throws(AdminFailure) {
             let target = try AdminTarget.resolve(config: config) { ProcessInfo.processInfo.environment[$0] }
-            var configuration = HTTPClient.Configuration()
-            configuration.timeout = .init(connect: .seconds(5), read: nil)
-            configuration.redirectConfiguration = .disallow
-            let http = HTTPClient(eventLoopGroup: HTTPClient.defaultEventLoopGroup, configuration: configuration)
+            let http = UnladenCommand.httpClient(connectTimeout: .seconds(5))
             let result: Result<Void, AdminFailure>
             do throws(AdminFailure) {
                 result = .success(try await body(AdminClient(target: target, transport: AsyncHTTPClientTransport(client: http, timeout: .seconds(60)))))

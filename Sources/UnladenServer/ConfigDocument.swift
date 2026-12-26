@@ -22,13 +22,7 @@ enum ConfigDocument {
     /// FNV-1a over the bytes, hex. Not a security measure: it only tells
     /// whether the file changed since the panel read it.
     static func hash(_ text: String) -> String {
-        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
-        for byte in text.utf8 {
-            hash ^= UInt64(byte)
-            hash = hash &* 0x0000_0100_0000_01b3
-        }
-        let hex = String(hash, radix: 16)
-        return String(repeating: "0", count: 16 - hex.count) + hex
+        FNV1a(text).hex
     }
 
     /// What stands for a key written out in the file.

@@ -52,15 +52,11 @@ enum GeminiReplay {
     /// A running hash of a reply's parts, for ids of replies without a
     /// `responseId`.
     struct ReplySeed: Sendable {
-        private var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        private var hash = FNV1a()
 
         private mutating func mix(_ text: String) {
-            for byte in text.utf8 {
-                hash ^= UInt64(byte)
-                hash &*= 0x0000_0100_0000_01b3
-            }
-            hash ^= 0xff
-            hash &*= 0x0000_0100_0000_01b3
+            hash.add(text.utf8)
+            hash.add(0xff)
         }
 
         mutating func add(_ part: WirePart) {
@@ -78,10 +74,7 @@ enum GeminiReplay {
             }
         }
 
-        var tag: String {
-            let hex = String(hash, radix: 16)
-            return String(repeating: "0", count: 16 - hex.count) + hex
-        }
+        var tag: String { hash.hex }
     }
 
     /// The id of the `call`-th call of a reply; `seed` must include the

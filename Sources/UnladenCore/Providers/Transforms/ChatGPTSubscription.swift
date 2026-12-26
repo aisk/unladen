@@ -58,18 +58,13 @@ extension WireRequest {
     /// without a user message.
     public var openingFingerprint: String? {
         guard let first = messages.first(where: { $0.role == .user }) else { return nil }
-        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        var hash = FNV1a()
         func add(_ text: String) {
-            for byte in text.utf8.prefix(16 << 10) {
-                hash ^= UInt64(byte)
-                hash = hash &* 0x0000_0100_0000_01b3
-            }
-            hash ^= 0xff
-            hash = hash &* 0x0000_0100_0000_01b3
+            hash.add(text.utf8.prefix(16 << 10))
+            hash.add(0xff)
         }
         for part in instructions ?? [] { if case .text(let text) = part { add(text.text) } }
         for part in first.parts { if case .text(let text) = part { add(text.text) } }
-        let hex = String(hash, radix: 16)
-        return String(repeating: "0", count: 16 - hex.count) + hex
+        return hash.hex
     }
 }

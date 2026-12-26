@@ -114,13 +114,7 @@ struct UpstreamKey: Sendable, Hashable {
     /// `key-` and 8 hex digits of the key's FNV-1a hash: names an unnamed
     /// key in logs without showing it.
     static func fingerprint(_ secret: String) -> String {
-        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
-        for byte in secret.utf8 {
-            hash ^= UInt64(byte)
-            hash = hash &* 0x0000_0100_0000_01b3
-        }
-        let hex = String(hash >> 32, radix: 16)
-        return "key-" + String(repeating: "0", count: 8 - hex.count) + hex
+        "key-" + FNV1a(secret).hex.prefix(8)
     }
 }
 

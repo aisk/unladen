@@ -56,6 +56,17 @@ struct UnladenCommand: AsyncParsableCommand {
         return octets.count == 4 && octets[0] == "127" && octets.allSatisfy { UInt8($0) != nil }
     }
 
+    /// A client for the commands' own requests; the caller shuts it down.
+    static func httpClient(connectTimeout: Duration) -> HTTPClient {
+        var configuration = HTTPClient.Configuration()
+        configuration.timeout = .init(connect: .nanoseconds(Int64(connectTimeout / .nanoseconds(1))), read: nil)
+        // A redirect to another host would carry `x-api-key` and
+        // `x-goog-api-key` there (only `Authorization` is dropped): an API
+        // that redirects answers with the redirect instead.
+        configuration.redirectConfiguration = .disallow
+        return HTTPClient(eventLoopGroup: HTTPClient.defaultEventLoopGroup, configuration: configuration)
+    }
+
     static func printToStandardError(_ text: String) {
         let bytes = Array(text.utf8)
         bytes.withUnsafeBytes { buffer in
@@ -179,13 +190,7 @@ struct Serve: AsyncParsableCommand {
         }
         let loaded = try ConfigLoader.load(path: options.config, overrides: overrides)
         let server = loaded.server
-        var clientConfiguration = HTTPClient.Configuration()
-        clientConfiguration.timeout = .init(connect: .nanoseconds(Int64(server.connectTimeout / .nanoseconds(1))), read: nil)
-        // A redirect to another host would carry `x-api-key` and
-        // `x-goog-api-key` there (only `Authorization` is dropped): an API
-        // that redirects answers with the redirect instead.
-        clientConfiguration.redirectConfiguration = .disallow
-        let client = HTTPClient(eventLoopGroup: HTTPClient.defaultEventLoopGroup, configuration: clientConfiguration)
+        let client = UnladenCommand.httpClient(connectTimeout: server.connectTimeout)
 
         var logger = Logger(label: "unladen")
         logger.logLevel = logLevel
@@ -273,10 +278,7 @@ struct SignIn: AsyncParsableCommand {
         guard let callback = readLine(strippingNewline: true), !callback.isEmpty else {
             throw ValidationError("no address given")
         }
-        var clientConfiguration = HTTPClient.Configuration()
-        clientConfiguration.timeout = .init(connect: .nanoseconds(Int64(loaded.server.connectTimeout / .nanoseconds(1))), read: nil)
-        clientConfiguration.redirectConfiguration = .disallow
-        let client = HTTPClient(eventLoopGroup: HTTPClient.defaultEventLoopGroup, configuration: clientConfiguration)
+        let client = UnladenCommand.httpClient(connectTimeout: loaded.server.connectTimeout)
         let result: Result<SignInCredentials, SignInError>
         do throws(SignInError) {
             result = .success(try await signIns.finish(id: started.id, callback: callback, transport: AsyncHTTPClientTransport(client: client)).credentials)

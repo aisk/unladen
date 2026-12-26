@@ -523,13 +523,12 @@
     /// Nine base-62 digits of the 64-bit FNV-1a hash of `id` (and `attempt`,
     /// when retrying after a collision).
     static func mistralToolID(for id: String, attempt: Int) -> String {
-        var hash: UInt64 = 0xCBF2_9CE4_8422_2325
-        var bytes = Array(id.utf8)
-        if attempt > 0 { bytes += [0] + Array(String(attempt).utf8) }
-        for byte in bytes {
-            hash ^= UInt64(byte)
-            hash = hash &* 0x0000_0100_0000_01B3
+        var hashed = FNV1a(id)
+        if attempt > 0 {
+            hashed.add(0)
+            hashed.add(String(attempt).utf8)
         }
+        var hash = hashed.value
         let digits = Array("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ".utf8)
         var out: [UInt8] = []
         for _ in 0..<9 {
@@ -657,16 +656,9 @@
     /// hashes of it: the same id always gets the same one.
     static func boundToolCallID(_ id: String) -> String {
         guard id.utf8.count > longestToolCallID else { return id }
-        func hash(_ seed: UInt64) -> String {
-            var hash = seed
-            for byte in id.utf8 {
-                hash ^= UInt64(byte)
-                hash = hash &* 0x0000_0100_0000_01B3
-            }
-            let hex = String(hash, radix: 16)
-            return String(repeating: "0", count: 16 - hex.count) + hex
-        }
-        return "call_" + hash(0xCBF2_9CE4_8422_2325) + hash(0x8422_2325_CBF2_9CE4)
+        var second = FNV1a(seed: 0x8422_2325_CBF2_9CE4)
+        second.add(id.utf8)
+        return "call_" + FNV1a(id).hex + second.hex
     }
 
     /// See ``ProfileTransform/boundToolCallIDs``.
