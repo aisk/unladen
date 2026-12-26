@@ -786,10 +786,12 @@ final class RequestTracker: Sendable {
     }
 
     /// Notes an attempt of `candidate` that started at `since`.
+    /// `outcome` may quote the upstream, which may quote a key.
     func tried(_ candidate: Candidate, outcome: String, since: ContinuousClock.Instant) {
         let milliseconds = Self.milliseconds(since: since)
         let attempt = RequestRecord.Attempt(
-            provider: candidate.target.provider, account: candidate.keyName, model: candidate.reference, outcome: outcome,
+            provider: candidate.target.provider, account: candidate.keyName, model: candidate.reference,
+            outcome: Gateway.redactingSecrets(outcome),
             milliseconds: milliseconds,
         )
         activity.update(id) { $0.attempts.append(attempt) }
