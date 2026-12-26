@@ -242,9 +242,10 @@ extension Gateway {
                 outcome = "no content\(limit)"
             } catch let error as UpstreamError {
                 switch error {
-                case .http(let http):
+                case .http(let answered):
+                    let http = Self.restated(answered)
                     let status = http.status.code
-                    outcome = "\(status)"
+                    outcome = http.status == answered.status ? "\(status)" : "\(answered.status.code), read as \(status)"
                     if status == 401, candidate.signIn != nil, rejected[SignIns.key(candidate.target.provider, candidate.keyName)] == nil, let apiKey {
                         rejected[SignIns.key(candidate.target.provider, candidate.keyName)] = apiKey
                         remaining.insert(candidate, at: remaining.startIndex)
@@ -394,6 +395,30 @@ extension Gateway {
             return error.message
         }
         return "\(error.message) (\(code))"
+    }
+
+    /// `http` with the status its words stand for, when the upstream sent
+    /// another: a refused key told as a 400 is a 401.
+    static func restated(_ http: UpstreamHTTPError) -> UpstreamHTTPError {
+        var http = http
+        if saysKeyRefused(http) { http.status = .unauthorized }
+        return http
+    }
+
+    /// Whether a 400 or 422 says the API key was refused, as Google's
+    /// Gemini API does ("API key not valid. Please pass a valid API key.",
+    /// `API_KEY_INVALID`). The words count at the start of the message:
+    /// further on they may be about something the request named.
+    static func saysKeyRefused(_ http: UpstreamHTTPError) -> Bool {
+        guard [400, 422].contains(http.status.code), let reply = try? JSONValue(parsing: http.body) else { return false }
+        // Google's OpenAI-compatible API wraps the error in a list.
+        let error = (reply.arrayValue?.first ?? reply)["error"]
+        let reasons = (error?["details"]?.arrayValue ?? []).map { $0["reason"] } + [error?["code"], error?["type"]]
+        if reasons.contains(where: { ["API_KEY_INVALID", "invalid_api_key"].contains($0?.stringValue) }) { return true }
+        let message = (error?["message"]?.stringValue ?? error?.stringValue ?? "").lowercased()
+        return [
+            "api key not valid", "api key not found", "api key expired", "api key is invalid", "invalid api key", "incorrect api key",
+        ].contains { message.hasPrefix($0) }
     }
 
     /// Whether a 400 says the upstream does not know the model (a relay's

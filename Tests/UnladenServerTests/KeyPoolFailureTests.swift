@@ -304,6 +304,40 @@ private func keyScope(_ secret: String) -> HealthScope { .key(provider: "togethe
         #expect(upstream.requests.count == 2)
     }
 
+    @Test func aKeyRefusedWithA400MovesToTheNextKey() async throws {
+        let refusal = #"{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"API_KEY_INVALID"}]}}"#
+        let upstream = MockUpstream([
+            { _ in reply(status: .badRequest, refusal) },
+            { _ in reply(fixture("Chat/responses/text.json")) },
+        ])
+        let gateway = makeGateway(upstream, keys: keys)
+        try await makeApp(gateway).test(.router) { client in
+            let response = try await client.post("/v1/chat/completions", ClientRequest.chat(model: "x"))
+            #expect(response.status == .ok)
+        }
+        #expect(upstream.requests.count == 2)
+        #expect(gateway.health.snapshot().reasons[keyScope("k1")] == "401")
+    }
+
+    @Test func aKeyRefusedWithA400IsNotToldToTheClient() async throws {
+        let upstream = MockUpstream { _ in reply(status: .badRequest, #"[{"error":{"code":400,"message":"API key expired. Please renew the API key."}}]"#) }
+        try await makeApp(makeGateway(upstream, keys: ["together": ["k1"]])).test(.router) { client in
+            let response = try await client.post("/v1/chat/completions", ClientRequest.chat(model: "x"))
+            #expect(response.status == .badGateway)
+            #expect(!String(buffer: response.body).contains("renew"))
+        }
+    }
+
+    @Test func aBadRequestIsNotAKeyRefused() {
+        func refused(_ body: String, _ status: HTTPResponse.Status = .badRequest) -> Bool {
+            Gateway.saysKeyRefused(UpstreamHTTPError(status: status, headerFields: [:], body: Array(body.utf8)))
+        }
+        #expect(refused(#"{"error":{"message":"Incorrect API key provided: xx","code":"x"}}"#))
+        #expect(!refused(#"{"error":{"message":"Tool server `docs` failed: invalid API key"}}"#))
+        #expect(!refused(#"{"error":{"message":"temperature is too high"}}"#))
+        #expect(!refused(#"{"error":{"message":"Invalid API key"}}"#, .internalServerError))
+    }
+
     @Test func aRefusalOnLegalGroundsMovesOnAndRestsNothing() async throws {
         let upstream = MockUpstream([
             { _ in reply(status: .unavailableForLegalReasons, #"{"error":{"message":"refused"}}"#) },
