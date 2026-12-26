@@ -49,7 +49,7 @@ struct UpstreamFault: Sendable {
     /// request's fault.
     init(_ http: UpstreamHTTPError) {
         let sent = http.status.code
-        let tooMany = Self.saysTooManyAtOnce(http)
+        let tooMany = [403, 429].contains(sent) && Self.saysTooManyAtOnce(http.body)
         status = Self.saysKeyRefused(http) ? 401 : sent == 403 && tooMany ? 429 : sent
         reason = "\(status)"
         text = http.body
@@ -104,6 +104,14 @@ struct UpstreamFault: Sendable {
         }
         if kind == .outOfCredit || kind == .rateLimited, let reset = error.raw.flatMap({ HealthStore.planReset($0.encoded()) }) {
             (kind, reason) = (.planSpent(reset), "plan limit before any content")
+        }
+        // Told in words, whatever the code.
+        guard kind == .rateLimited || kind == .failed else { return }
+        if Self.saysSuspended(text) {
+            // A 502: it is the gateway's account, not the client's.
+            (kind, status, reason, mayPass) = (.suspended, 502, "suspended before any content", false)
+        } else if Self.saysTooManyAtOnce(text) {
+            (kind, status, reason, mayPass) = (.tooManyAtOnce, 429, "rate limited before any content", true)
         }
     }
 
@@ -166,9 +174,9 @@ struct UpstreamFault: Sendable {
     /// your concurrent request limit. Please wait for your ongoing requests
     /// to finish", a 403 from Kimi Code), which passes when one of them
     /// ends, and not of a plan that is spent.
-    static func saysTooManyAtOnce(_ http: UpstreamHTTPError) -> Bool {
-        guard [403, 429].contains(http.status.code), HealthStore.planReset(http.body) == nil else { return false }
-        let text = String(decoding: http.body, as: UTF8.self).lowercased()
+    static func saysTooManyAtOnce(_ body: [UInt8]) -> Bool {
+        guard HealthStore.planReset(body) == nil else { return false }
+        let text = String(decoding: body, as: UTF8.self).lowercased()
         func says(_ phrases: [String]) -> Bool { phrases.contains(where: text.contains) }
         return says(["concurrent request", "concurrency limit", "too many concurrent", "并发"])
             && !says(["quota", "usage limit", "balance", "billing", "daily", "weekly", "monthly", "额度", "余额", "套餐"])

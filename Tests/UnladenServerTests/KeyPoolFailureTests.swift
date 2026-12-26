@@ -370,7 +370,7 @@ private func keyScope(_ secret: String) -> HealthScope { .key(provider: "togethe
 
     @Test func otherRefusalsAreNotOfTooManyAtOnce() {
         func atOnce(_ body: String) -> Bool {
-            UpstreamFault.saysTooManyAtOnce(UpstreamHTTPError(status: .forbidden, headerFields: [:], body: Array(body.utf8)))
+            UpstreamFault.saysTooManyAtOnce(Array(body.utf8))
         }
         #expect(atOnce("并发请求数过多"))
         #expect(!atOnce("You've reached your weekly usage limit"))

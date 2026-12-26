@@ -70,6 +70,9 @@ import Testing
         ("insufficient_quota", "no", "402, asked 1, rests key 1800s (out of credit before any content)"),
         ("overloaded_error", "no", "503, asked 3, rests model 40s (failed before any content)"),
         ("invalid_request_error", "no", "400, asked 1, rests nothing"),
+        ("permission_denied", "disabled for violation of Terms of Service", "502, asked 1, rests key 7200s (suspended before any content)"),
+        ("rate_limit_exceeded", "too many concurrent requests", "429, asked 3, rests key 120s (rate limited before any content)"),
+        ("server_error", "concurrency limit reached", "429, asked 3, rests key 120s (rate limited before any content)"),
         ("server_error", "no", "502, asked 1, rests model 10s (failed before any content)"),
     ])
     func errorsInAStream(_ code: String, _ message: String, _ expected: String) async throws {
