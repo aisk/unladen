@@ -79,11 +79,11 @@ private func keyScope(_ secret: String) -> HealthScope { .key(provider: "togethe
     }
 
     @Test func streamErrorsByCodeAndType() {
-        #expect(Gateway.StreamFailure(WireStreamError(message: "m", code: "insufficient_quota")) == .outOfCredit)
-        #expect(Gateway.StreamFailure(WireStreamError(message: "m", type: "overloaded_error")) == .overloaded)
-        #expect(Gateway.StreamFailure(WireStreamError(message: "m", type: "RESOURCE_EXHAUSTED", code: "429")) == .rateLimited)
-        #expect(Gateway.StreamFailure(WireStreamError(message: "m", type: "server_error")) == .other)
-        #expect(Gateway.StreamFailure(WireStreamError(message: "m")) == .other)
+        #expect(UpstreamFault(WireStreamError(message: "m", code: "insufficient_quota")).kind == .outOfCredit)
+        #expect(UpstreamFault(WireStreamError(message: "m", type: "overloaded_error")).mayPass)
+        #expect(UpstreamFault(WireStreamError(message: "m", type: "RESOURCE_EXHAUSTED", code: "429")).kind == .rateLimited)
+        #expect(UpstreamFault(WireStreamError(message: "m", type: "server_error")).kind == .failed)
+        #expect(UpstreamFault(WireStreamError(message: "m")).kind == .failed)
     }
 
     @Test func emptyStreamMovesToTheNextKey() async throws {
@@ -330,7 +330,7 @@ private func keyScope(_ secret: String) -> HealthScope { .key(provider: "togethe
 
     @Test func aBadRequestIsNotAKeyRefused() {
         func refused(_ body: String, _ status: HTTPResponse.Status = .badRequest) -> Bool {
-            Gateway.saysKeyRefused(UpstreamHTTPError(status: status, headerFields: [:], body: Array(body.utf8)))
+            UpstreamFault.saysKeyRefused(UpstreamHTTPError(status: status, headerFields: [:], body: Array(body.utf8)))
         }
         #expect(refused(#"{"error":{"message":"Incorrect API key provided: xx","code":"x"}}"#))
         #expect(!refused(#"{"error":{"message":"Tool server `docs` failed: invalid API key"}}"#))
@@ -370,7 +370,7 @@ private func keyScope(_ secret: String) -> HealthScope { .key(provider: "togethe
 
     @Test func otherRefusalsAreNotOfTooManyAtOnce() {
         func atOnce(_ body: String) -> Bool {
-            Gateway.saysTooManyAtOnce(UpstreamHTTPError(status: .forbidden, headerFields: [:], body: Array(body.utf8)))
+            UpstreamFault.saysTooManyAtOnce(UpstreamHTTPError(status: .forbidden, headerFields: [:], body: Array(body.utf8)))
         }
         #expect(atOnce("并发请求数过多"))
         #expect(!atOnce("You've reached your weekly usage limit"))
@@ -449,7 +449,7 @@ private func keyScope(_ secret: String) -> HealthScope { .key(provider: "togethe
     }
 
     @Test func errorBodiesNamingAModel() {
-        func names(_ text: String, _ model: String) -> Bool { Gateway.names(Array(text.utf8), model: model) }
+        func names(_ text: String, _ model: String) -> Bool { UpstreamFault.names(Array(text.utf8), model: model) }
         #expect(names("Rate limit reached for gpt-4o in organization org-x on tokens per min (TPM).", "gpt-4o"))
         #expect(names("Quota exceeded for metric: generate_content_free_tier_requests, limit: 50, model: gemini-2.5-pro", "gemini-2.5-pro"))
         #expect(names("limit for models/gemini-2.5-flash.", "gemini-2.5-flash"))

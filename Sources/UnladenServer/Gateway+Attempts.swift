@@ -60,19 +60,6 @@ extension Gateway {
     /// How a decoder's error for a stream cut short before its end begins.
     static let endedEarlyPrefix = "upstream stream ended early"
 
-    /// Statuses after which the next candidate is tried: rate limits,
-    /// server errors, timeouts, key problems and a model the key cannot
-    /// reach (another key may work), and a refusal on legal grounds (451,
-    /// which another vendor may not share). Other 4xx are the request's
-    /// fault and end it.
-    static func isRetryable(_ status: Int) -> Bool {
-        switch status {
-        case 401, 402, 403, 404, 408, 409, 425, 429, 451: true
-        case 500..<600: true
-        default: false
-        }
-    }
-
     /// Tries `candidates` in order until one answers: a complete reply, or
     /// a stream that reached its first content. Anything that goes wrong
     /// before that (an error status, an error event, a stream that ends
@@ -82,7 +69,7 @@ extension Gateway {
     /// its endpoint.
     ///
     /// An error event before any content counts as the status its code
-    /// stands for (``StreamFailure``): a rate limit or a spent balance
+    /// stands for (``UpstreamFault``): a rate limit or a spent balance
     /// rests the key, and one that is the request's fault ends the request
     /// as a 400 would.
     ///
@@ -214,17 +201,17 @@ extension Gateway {
                 case (.events, .ready(let events)?):
                     body = .events(events)
                 case (.events, .failed(let message, let error)?):
-                    let kind = error.map(StreamFailure.init) ?? .other
+                    var fault = error.map(UpstreamFault.init) ?? UpstreamFault(brokenStream: message)
+                    // The decoder tells of a stream cut short as an error of its own.
+                    if message == Self.endedWithoutContent || message.hasPrefix(Self.endedEarlyPrefix) { fault.mayPass = true }
                     let failure = AttemptFailure.gateway(
-                        status: kind.status, message: "\(candidate.reference) failed before any content: \(message)", candidate: candidate,
+                        status: fault.status, message: "\(candidate.reference) failed before any content: \(message)", candidate: candidate,
                     )
                     outcome = "failed before any content: \(message)"
-                    if kind == .refused { return .failure(failure) }
-                    recordFailure(kind, of: candidate, message: message, error: error)
+                    guard fault.movesOn else { return .failure(failure) }
+                    rest(candidate, after: fault, log: log)
                     last = failure
-                    if kind == .overloaded || message == Self.endedWithoutContent || message.hasPrefix(Self.endedEarlyPrefix) {
-                        tryAgain(candidate)
-                    }
+                    if fault.mayPass { tryAgain(candidate) }
                     continue
                 case (.events, nil):
                     continue // not reached: an event stream is always primed
@@ -243,9 +230,11 @@ extension Gateway {
             } catch let error as UpstreamError {
                 switch error {
                 case .http(let answered):
-                    let http = Self.restated(answered)
-                    let status = http.status.code
-                    outcome = http.status == answered.status ? "\(status)" : "\(answered.status.code), read as \(status)"
+                    let fault = UpstreamFault(answered)
+                    let status = fault.status
+                    var http = answered
+                    if status != answered.status.code { http.status = HTTPResponse.Status(code: status) }
+                    outcome = status == answered.status.code ? "\(status)" : "\(answered.status.code), read as \(status)"
                     if status == 401, candidate.signIn != nil, rejected[SignIns.key(candidate.target.provider, candidate.keyName)] == nil, let apiKey {
                         rejected[SignIns.key(candidate.target.provider, candidate.keyName)] = apiKey
                         remaining.insert(candidate, at: remaining.startIndex)
@@ -264,29 +253,23 @@ extension Gateway {
                         outcome = "\(status): asked again " + refits.map(\.note).joined(separator: ", ")
                         continue
                     }
-                    guard Self.isRetryable(status) || Self.saysModelUnknown(http) else { return .failure(.upstream(candidate, http)) }
-                    recordFailure(http, of: candidate, log: log)
+                    guard fault.movesOn else { return .failure(.upstream(candidate, http)) }
+                    rest(candidate, after: fault, log: log)
                     last = .upstream(candidate, http)
-                    if status >= 500 {
-                        tryAgain(candidate, wait: HealthStore.retryAfter(http.retryAfter))
-                    } else if status == 429, let wait = HealthStore.retryAfter(http.headerFields) {
-                        tryAgain(candidate, wait: wait)
-                    } else if Self.saysTooManyAtOnce(http) {
-                        tryAgain(candidate)
-                    }
+                    if fault.mayPass { tryAgain(candidate, wait: fault.wait) }
                 case .decoding(let decoding, _):
                     health.recordFailure(candidate.modelScope, base: HealthStore.failureCooldown, reason: "reply cannot be decoded")
                     last = .gateway(status: 502, message: "\(candidate.reference) sent a reply that cannot be decoded: \(decoding)", candidate: candidate)
                     outcome = "reply cannot be decoded"
                 case .stream(let streamError):
-                    let kind = StreamFailure(streamError)
-                    let message = Self.told(streamError)
-                    let failure = AttemptFailure.gateway(status: kind.status, message: "\(candidate.reference) failed: \(message)", candidate: candidate)
+                    let fault = UpstreamFault(streamError)
+                    let message = UpstreamFault.message(of: streamError)
+                    let failure = AttemptFailure.gateway(status: fault.status, message: "\(candidate.reference) failed: \(message)", candidate: candidate)
                     outcome = "error: \(message)"
-                    if kind == .refused { return .failure(failure) }
-                    recordFailure(kind, of: candidate, message: message, error: streamError)
+                    guard fault.movesOn else { return .failure(failure) }
+                    rest(candidate, after: fault, log: log)
                     last = failure
-                    if kind == .overloaded { tryAgain(candidate) }
+                    if fault.mayPass { tryAgain(candidate) }
                 case .invalidBaseURL(let url):
                     last = .gateway(status: 500, message: "invalid base URL \(url)", candidate: candidate)
                     outcome = "invalid base URL"
@@ -323,166 +306,13 @@ extension Gateway {
         return CodeAssistTransport(base: transport, project: project)
     }
 
-    /// Records an upstream error status against what it is about: the key
-    /// (refused, out of credit, suspended, rate limited), the model through
-    /// the key (a rate limit whose message names the model), or the model
-    /// at its address.
-    func recordFailure(_ http: UpstreamHTTPError, of candidate: Candidate, log: RequestLog) {
-        let status = http.status.code
-        // A rate limit's reset headers say when it lifts; other errors
-        // carry them too, about limits that are not the matter.
-        let retryAfter = status == 429 ? HealthStore.retryAfter(http.headerFields) : HealthStore.retryAfter(http.retryAfter)
-        let key = candidate.keyScope ?? candidate.modelScope
-        let reason = "\(status)"
-        switch status {
-        case 403 where Self.saysSuspended(http.body):
-            let base = candidate.signIn == .antigravity ? HealthStore.disabledCooldown : HealthStore.suspendedCooldown
-            health.recordFailure(key, base: base, reason: "403: suspended")
-        // A spent plan that says when it is back rests until then.
-        case 429 where HealthStore.planReset(http.body) != nil:
-            health.recordFailure(
-                key, base: HealthStore.rateLimitCooldown, retryAfter: HealthStore.planReset(http.body),
-                longest: HealthStore.longestPlanRest, reason: "429: plan limit",
-            )
-        case 429 where Self.names(http.body, model: candidate.target.model):
-            let scope = candidate.keyModelScope ?? key
-            health.recordFailure(scope, base: HealthStore.rateLimitCooldown, retryAfter: retryAfter, reason: reason)
-        case 401:
-            if let scope = candidate.keyScope, health.recordUnauthorized(scope) {
-                log.emit(
-                    "key \(candidate.keyName) of \(candidate.target.provider) is disabled after \(HealthStore.unauthorizedLimit) "
-                        + "refusals in a row (401); reload the configuration to use it again",
-                )
-            }
-            health.recordFailure(key, base: HealthStore.maxCooldown, reason: reason)
-        case 402: health.recordFailure(key, base: HealthStore.paymentCooldown, reason: reason)
-        case 403: health.recordFailure(key, base: HealthStore.maxCooldown, reason: reason)
-        case 429: health.recordFailure(key, base: HealthStore.rateLimitCooldown, retryAfter: retryAfter, reason: reason)
-        case 404: health.recordFailure(candidate.modelScope, base: HealthStore.maxCooldown, reason: reason)
-        case 400 where Self.saysModelUnknown(http):
-            health.recordFailure(candidate.modelScope, base: HealthStore.maxCooldown, reason: "400: model unknown")
-        // The request was refused, not the key or the model: nothing rests.
-        case 451: break
-        default:
-            health.recordFailure(candidate.modelScope, base: HealthStore.failureCooldown, retryAfter: retryAfter, reason: reason)
-        }
-    }
-
-    /// Records an error a stream carried before any content against what
-    /// it is about, as its status would have been.
-    func recordFailure(_ kind: StreamFailure, of candidate: Candidate, message: String, error: WireStreamError? = nil) {
-        let key = candidate.keyScope ?? candidate.modelScope
-        let reset = (kind == .rateLimited || kind == .outOfCredit ? error?.raw : nil).flatMap { HealthStore.planReset($0.encoded()) }
-        switch kind {
-        case .rateLimited where reset != nil, .outOfCredit where reset != nil:
-            health.recordFailure(
-                key, base: HealthStore.rateLimitCooldown, retryAfter: reset, longest: HealthStore.longestPlanRest,
-                reason: "plan limit before any content",
-            )
-        case .rateLimited:
-            let named = Self.names(Array(message.utf8), model: candidate.target.model)
-            let scope = named ? candidate.keyModelScope ?? key : key
-            health.recordFailure(scope, base: HealthStore.rateLimitCooldown, reason: "rate limited before any content")
-        case .outOfCredit:
-            health.recordFailure(key, base: HealthStore.paymentCooldown, reason: "out of credit before any content")
-        case .overloaded, .refused, .other:
-            health.recordFailure(candidate.modelScope, base: HealthStore.failureCooldown, reason: "failed before any content")
-        }
-    }
-
-    /// A stream error's message with its code, which is what tells a rate
-    /// limit or a context overflow when the message words it another way.
-    static func told(_ error: WireStreamError) -> String {
-        guard let code = error.code ?? error.type, !code.isEmpty, !error.message.lowercased().contains(code.lowercased()) else {
-            return error.message
-        }
-        return "\(error.message) (\(code))"
-    }
-
-    /// `http` with the status its words stand for, when the upstream sent
-    /// another: a refused key told as a 400 is a 401, and too many requests
-    /// at once told as a 403 a 429.
-    static func restated(_ http: UpstreamHTTPError) -> UpstreamHTTPError {
-        var http = http
-        if saysKeyRefused(http) { http.status = .unauthorized }
-        if http.status == .forbidden, saysTooManyAtOnce(http) { http.status = .tooManyRequests }
-        return http
-    }
-
-    /// Whether a refusal is of too many requests at once ("You've reached
-    /// your concurrent request limit. Please wait for your ongoing requests
-    /// to finish", a 403 from Kimi Code), which passes when one of them
-    /// ends, and not of a plan that is spent.
-    static func saysTooManyAtOnce(_ http: UpstreamHTTPError) -> Bool {
-        guard [403, 429].contains(http.status.code), HealthStore.planReset(http.body) == nil else { return false }
-        let text = String(decoding: http.body, as: UTF8.self).lowercased()
-        func says(_ phrases: [String]) -> Bool { phrases.contains { text.firstRange(of: $0) != nil } }
-        return says(["concurrent request", "concurrency limit", "too many concurrent", "并发"])
-            && !says(["quota", "usage limit", "balance", "billing", "daily", "weekly", "monthly", "额度", "余额", "套餐"])
-    }
-
-    /// Whether a 400 or 422 says the API key was refused, as Google's
-    /// Gemini API does ("API key not valid. Please pass a valid API key.",
-    /// `API_KEY_INVALID`). The words count at the start of the message:
-    /// further on they may be about something the request named.
-    static func saysKeyRefused(_ http: UpstreamHTTPError) -> Bool {
-        guard [400, 422].contains(http.status.code), let reply = try? JSONValue(parsing: http.body) else { return false }
-        // Google's OpenAI-compatible API wraps the error in a list.
-        let error = (reply.arrayValue?.first ?? reply)["error"]
-        let reasons = (error?["details"]?.arrayValue ?? []).map { $0["reason"] } + [error?["code"], error?["type"]]
-        if reasons.contains(where: { ["API_KEY_INVALID", "invalid_api_key"].contains($0?.stringValue) }) { return true }
-        let message = (error?["message"]?.stringValue ?? error?.stringValue ?? "").lowercased()
-        return [
-            "api key not valid", "api key not found", "api key expired", "api key is invalid", "invalid api key", "incorrect api key",
-        ].contains { message.hasPrefix($0) }
-    }
-
-    /// Whether a 400 says the upstream does not know the model (a relay's
-    /// `"code":"invalid_model"` when the request lands on a channel without
-    /// it): like a 404, another candidate may serve it.
-    static func saysModelUnknown(_ http: UpstreamHTTPError) -> Bool {
-        http.status.code == 400 && String(decoding: http.body, as: UTF8.self).contains("invalid_model")
-    }
-
-    /// Whether an error body says the account is disabled or suspended for
-    /// breaking the terms of service ("This service has been disabled in
-    /// this account for violation of Terms of Service").
-    static func saysSuspended(_ body: [UInt8]) -> Bool {
-        let text = String(decoding: body, as: UTF8.self).lowercased()
-        guard text.contains("disabled") || text.contains("suspended") else { return false }
-        return text.contains("terms of service") || text.contains("terms of use")
-    }
-
-    /// Whether an error body names `model` as a word of its own: providers
-    /// that count rate limits per model say which ("Rate limit reached for
-    /// model `llama-3.3-70b-versatile` … tokens per day", "… for gpt-4o in
-    /// organization …", "Quota exceeded for metric … model: gemini-2.5-pro").
-    static func names(_ body: [UInt8], model: String) -> Bool {
-        let model = Array(model.lowercased().utf8)
-        guard !model.isEmpty else { return false }
-        let text = Array(String(decoding: body, as: UTF8.self).lowercased().utf8)
-        func isAlphanumeric(_ index: Int) -> Bool {
-            guard text.indices.contains(index) else { return false }
-            return (UInt8(ascii: "a")...UInt8(ascii: "z")).contains(text[index]) || (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(text[index])
-        }
-        // Part of the same id: letters, digits, `-`, `_`, and a dot that
-        // more of the id follows (not a sentence's end).
-        func continuesID(_ index: Int) -> Bool {
-            guard text.indices.contains(index) else { return false }
-            switch text[index] {
-            case UInt8(ascii: "-"), UInt8(ascii: "_"): return true
-            case UInt8(ascii: "."): return isAlphanumeric(index + 1)
-            default: return isAlphanumeric(index)
-            }
-        }
-        var start = 0
-        while start + model.count <= text.count {
-            if text[start..<start + model.count].elementsEqual(model), !continuesID(start - 1), !continuesID(start + model.count) {
-                return true
-            }
-            start += 1
-        }
-        return false
+    /// Rests what `fault` is about, and tells of a key it disables.
+    func rest(_ candidate: Candidate, after fault: UpstreamFault, log: RequestLog) {
+        guard fault.rest(candidate, in: health) else { return }
+        log.emit(
+            "key \(candidate.keyName) of \(candidate.target.provider) is disabled after \(HealthStore.unauthorizedLimit) "
+                + "refusals in a row (401); reload the configuration to use it again",
+        )
     }
 
     // MARK: First content
@@ -491,44 +321,6 @@ extension Gateway {
         case ready(PrimedEvents)
         /// What went wrong, and the error event when the upstream sent one.
         case failed(String, WireStreamError? = nil)
-    }
-
-    /// What an error event before any content is about, told by its code
-    /// and type: upstreams that answer 200 and then fail in the stream
-    /// (`response.failed`, an `error` event) say there what a status would
-    /// have said.
-    enum StreamFailure: Sendable {
-        case rateLimited, outOfCredit, overloaded
-        /// The request's fault: no other candidate would take it.
-        case refused
-        case other
-
-        init(_ error: WireStreamError) {
-            let names = [error.code, error.type].compactMap { $0?.lowercased() }
-            func any(_ values: Set<String>) -> Bool { names.contains(where: values.contains) }
-            self = if any(["insufficient_quota", "billing_error", "billing_not_active", "402"]) {
-                .outOfCredit
-            } else if any(["rate_limit_exceeded", "rate_limit_error", "resource_exhausted", "429"]) {
-                .rateLimited
-            } else if any(["server_is_overloaded", "overloaded_error", "overloaded", "slow_down", "unavailable", "503", "529"]) {
-                .overloaded
-            } else if any(["context_length_exceeded", "invalid_request_error", "invalid_prompt", "invalid_argument", "400"]) {
-                .refused
-            } else {
-                .other
-            }
-        }
-
-        /// The status the failure is reported as.
-        var status: Int {
-            switch self {
-            case .rateLimited: 429
-            case .outOfCredit: 402
-            case .overloaded: 503
-            case .refused: 400
-            case .other: 502
-            }
-        }
     }
 
     /// Reads `events` up to the first event worth sending (content, or the
@@ -541,7 +333,7 @@ extension Gateway {
         var buffered: [WireEvent] = []
         do {
             while let event = try await iterator.next() {
-                if case .error(let error) = event { return .failed(Self.told(error), error) }
+                if case .error(let error) = event { return .failed(UpstreamFault.message(of: error), error) }
                 if case .finish(let finish) = event, finish.reason == nil { return .failed(Self.endedWithoutContent) }
                 buffered.append(event)
                 if event.startsTheReply { return .ready(PrimedEvents(buffered: buffered, iterator: iterator)) }
