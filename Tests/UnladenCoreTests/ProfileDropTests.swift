@@ -55,6 +55,8 @@ import Testing
         }
         #expect(try thinking("anthropic/claude-fable-5-2", WireReasoningConfig(enabled: false)) == (nil, "low"))
         #expect(try thinking("anthropic/claude-opus-5-5", WireReasoningConfig(effort: "none")) == (nil, "low"))
+        #expect(try thinking("anthropic/claude-opus-5-6", WireReasoningConfig(effort: "high", enabled: false)) == (nil, "high"))
+        #expect(try thinking("anthropic/claude-sonnet-5-6", WireReasoningConfig(enabled: false)) == (nil, "low"))
         #expect(try thinking("anthropic/claude-opus-5", WireReasoningConfig(effort: "max", enabled: false)) == (nil, "max"))
         #expect(try thinking("anthropic/claude-opus-5", WireReasoningConfig(effort: "high", enabled: false)) == (["type": "disabled"], "high"))
         #expect(try thinking("anthropic/claude-sonnet-5", WireReasoningConfig(enabled: false)).0 == ["type": "disabled"])

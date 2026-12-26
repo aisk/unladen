@@ -120,8 +120,10 @@ public enum Presets {
             // From here on some refuse `thinking: disabled`.
             ModelRule(.prefix(prefix + "claude-opus-5"), latest(.aboveHigh)),
             ModelRule(.prefix(prefix + "claude-opus-5-5"), latest(.always)),
+            ModelRule(.prefix(prefix + "claude-opus-5-6"), latest(.always)),
             ModelRule(.prefix(prefix + "claude-sonnet-5"), latest(nil)),
             ModelRule(.prefix(prefix + "claude-sonnet-5-5"), latest(.always)),
+            ModelRule(.prefix(prefix + "claude-sonnet-5-6"), latest(.always)),
             ModelRule(.prefix(prefix + "claude-haiku-5"), latest(.aboveHigh)),
             ModelRule(.prefix(prefix + "claude-fable-5"), latest(.always)),
             ModelRule(.prefix(prefix + "claude-mythos-5"), latest(.always)),
