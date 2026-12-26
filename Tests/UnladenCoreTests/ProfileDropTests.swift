@@ -48,6 +48,18 @@ import Testing
         #expect(responses.warnings.allSatisfy { $0.code == .unsupportedByModel })
     }
 
+    @Test func kimiK3IsSentNoSampling() throws {
+        for api in [APIProtocol.chatCompletions, .anthropicMessages] {
+            let prepared = try prepared("moonshot/kimi-k3", preferring: api) {
+                $0.temperature = 0.3
+                $0.topP = 0.5
+            }
+            let body = try JSONValue(parsing: prepared.body)
+            #expect(body["temperature"] == nil && body["top_p"] == nil)
+            #expect(prepared.warnings.map(\.path).sorted() == ["temperature", "top_p"])
+        }
+    }
+
     @Test func claudeThatCannotStopThinkingIsNotAskedTo() throws {
         func thinking(_ reference: String, _ reasoning: WireReasoningConfig) throws -> (JSONValue?, JSONValue?) {
             let body = try JSONValue(parsing: try prepared(reference) { $0.reasoning = reasoning }.body)

@@ -8,6 +8,10 @@ import NIOConcurrencyHelpers
 enum Refit: Hashable, Sendable {
     case withoutTemperature
     case withoutTopP
+    /// The one value the model takes: sent whatever the request asked, as
+    /// some refuse a request that names none too.
+    case onlyTemperature(JSONNumber)
+    case onlyTopP(JSONNumber)
     /// The model cannot stop thinking: the switch is left out.
     case thinkingLeftOn
     /// The model takes no thinking budget: adaptive thinking instead.
@@ -27,8 +31,8 @@ enum Refit: Hashable, Sendable {
     /// Refits of one kind replace each other.
     var kind: Int {
         switch self {
-        case .withoutTemperature: 0
-        case .withoutTopP: 1
+        case .withoutTemperature, .onlyTemperature: 0
+        case .withoutTopP, .onlyTopP: 1
         case .thinkingLeftOn: 2
         case .adaptiveThinking: 3
         case .effort: 4
@@ -41,6 +45,8 @@ enum Refit: Hashable, Sendable {
         switch self {
         case .withoutTemperature: "without temperature"
         case .withoutTopP: "without top_p"
+        case .onlyTemperature(let value): "at temperature \(value)"
+        case .onlyTopP(let value): "at top_p \(value)"
         case .thinkingLeftOn: "with thinking left on"
         case .adaptiveThinking: "with adaptive thinking"
         case .effort(let level): level.map { "at effort \($0)" } ?? "without an effort"
@@ -55,6 +61,10 @@ enum Refit: Hashable, Sendable {
             request.temperature = nil
         case .withoutTopP:
             request.topP = nil
+        case .onlyTemperature(let value):
+            request.temperature = value
+        case .onlyTopP(let value):
+            request.topP = value
         case .thinkingLeftOn:
             if request.reasoning?.enabled == false { request.reasoning?.enabled = nil }
             if request.reasoning?.budgetTokens == 0 { request.reasoning?.budgetTokens = nil }
@@ -108,8 +118,16 @@ enum Refit: Hashable, Sendable {
         ]) {
             refits.append(.withoutSignedReasoning)
         }
-        if sent.temperature != nil, says(["temperature"]), says(unsupported) { refits.append(.withoutTemperature) }
-        if sent.topP != nil, says(["top_p", "topp"]), says(unsupported) { refits.append(.withoutTopP) }
+        if let only = onlyValue(of: "temperature", in: text) {
+            if sent.temperature != only { refits.append(.onlyTemperature(only)) }
+        } else if sent.temperature != nil, says(["temperature"]), says(unsupported) {
+            refits.append(.withoutTemperature)
+        }
+        if let only = onlyValue(of: "top_p", in: text) {
+            if sent.topP != only { refits.append(.onlyTopP(only)) }
+        } else if sent.topP != nil, says(["top_p", "topp"]), says(unsupported) {
+            refits.append(.withoutTopP)
+        }
 
         if let reasoning = sent.reasoning {
             let off = reasoning.enabled == false || reasoning.budgetTokens == 0 || reasoning.effort == "none"
@@ -132,6 +150,21 @@ enum Refit: Hashable, Sendable {
             if let limit = figures.max() { refits.append(.outputLimit(limit)) }
         }
         return refits
+    }
+
+    /// The one value `text` says `field` may have ("invalid temperature:
+    /// only 1 is allowed for this model", "`temperature` only 0.6 is
+    /// allowed for this model"); `nil` when it names none, or several.
+    static func onlyValue(of field: String, in text: String) -> JSONNumber? {
+        var values: Set<JSONNumber> = []
+        for found in text.ranges(of: field) {
+            let rest = text[found.upperBound...].drop { !$0.isLetter && !$0.isNumber }
+            guard rest.hasPrefix("only ") else { continue }
+            let number = rest.dropFirst(5).prefix { ("0"..."9").contains($0) || $0 == "." }
+            guard rest[number.endIndex...].hasPrefix(" is allowed"), let value = JSONNumber(literal: String(number)) else { continue }
+            values.insert(value)
+        }
+        return values.count == 1 ? values.first : nil
     }
 
     /// The level nearest `effort` among those `text` lists beside it;

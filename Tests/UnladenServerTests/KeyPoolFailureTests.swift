@@ -451,6 +451,39 @@ private func keyScope(_ secret: String) -> HealthScope { .key(provider: "togethe
         #expect(sent == [0.2, nil, nil])
     }
 
+    @Test func aTemperatureTheModelFixesIsSentAtItsValueAndRemembered() async throws {
+        let refusal = #"{"error":{"message":"invalid temperature: only 1 is allowed for this model","type":"invalid_request_error"}}"#
+        let upstream = MockUpstream([
+            { _ in reply(status: .badRequest, refusal) },
+            { _ in reply(fixture("Chat/responses/text.json")) },
+            { _ in reply(fixture("Chat/responses/text.json")) },
+        ])
+        let gateway = makeGateway(upstream, keys: ["together": ["k1"]])
+        let body = #"{"model":"x","temperature":0.2,"messages":[{"role":"user","content":"hi"}]}"#
+        try await makeApp(gateway).test(.router) { client in
+            for _ in 0..<2 {
+                let response = try await client.execute(
+                    uri: "/v1/chat/completions", method: .post, headers: [.contentType: "application/json"], body: ByteBuffer(string: body),
+                )
+                #expect(response.status == .ok)
+            }
+        }
+        let sent = try upstream.requests.map { try JSONValue(parsing: $0.body)["temperature"] }
+        #expect(sent == [0.2, 1, 1])
+    }
+
+    @Test func theOneValueARefusalAllows() {
+        var request = WireRequest(model: "m", messages: [])
+        func read(_ body: String) -> [Refit] { Refit.read(status: 400, body: Array(body.utf8), sent: request) }
+        // Refused though the request named none.
+        #expect(read("`temperature` only 0.6 is allowed for this model") == [.onlyTemperature(0.6)])
+        #expect(read("invalid top_p: only 0.95 is allowed for this model") == [.onlyTopP(0.95)])
+        #expect(read("`temperature` only 0.6 is allowed, or `temperature` only 1 is allowed when thinking").isEmpty)
+        #expect(read("temperature: only numbers are allowed").isEmpty)
+        request.temperature = 1
+        #expect(read("invalid temperature: only 1 is allowed for this model").isEmpty)
+    }
+
     @Test func whatARefusalAsksFor() {
         var request = WireRequest(model: "m", messages: [WireMessage(role: .user, parts: [.text(WireText("hi"))])])
         request.maxOutputTokens = 384_000

@@ -373,6 +373,8 @@ public enum Presets {
             endpoint("moonshot", .chatCompletions, root + "/v1", Profile(transforms: base + [.stripForeignReasoning, .replayReasoningContent])),
             endpoint("moonshot", .anthropicMessages, anthropic, Profile(acceptsUnsignedThinking: true)),
         ], models: [
+            // K3 runs at one temperature and top_p, and refuses any other.
+            ModelRule(.prefix("kimi-k3"), Profile(unsupportedParameters: [.temperature, .topP])),
             ModelRule(.prefix("kimi-k2"), Profile(supportsReasoning: true, supportsTools: true, reasoningControl: .uncontrolled)),
         ])
     }
