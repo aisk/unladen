@@ -396,9 +396,16 @@ public enum Presets {
         // These stream a tool call's arguments when asked; their -flash,
         // -turbo and vision variants take no such field.
         let streamed = ["glm-4.6", "glm-4.7", "glm-5", "glm-5.1", "glm-5.2", "glm-5.3", "glm-5.4"]
+        // From 5.2 on an effort is taken; 5.3 has three, and cannot stop
+        // thinking.
+        let efforts = [
+            "glm-5.2": Profile(reasoningControl: .effort, effortLevels: ["minimal", "low", "medium", "high", "xhigh", "max"]),
+            "glm-5.3": Profile(reasoningControl: .effort, effortLevels: ["low", "high", "max"], thinkingStaysOn: .always),
+        ].mapValues { $0.merged(over: glm) }
         return vendor(id, environment: environment, coding ? [chat, responses, anthropic] : [chat, anthropic], models: [
             ModelRule(.prefix("glm-"), glm),
-        ] + streamed.map { ModelRule(.exact($0), Profile(chatToolStream: true).merged(over: glm)) })
+        ] + ["glm-5.2", "glm-5.3"].map { ModelRule(.prefix($0), efforts[$0] ?? glm) }
+            + streamed.map { ModelRule(.exact($0), Profile(chatToolStream: true).merged(over: efforts[$0] ?? glm)) })
     }
 
     /// MiniMax, international and China. Its Chat API puts a model's

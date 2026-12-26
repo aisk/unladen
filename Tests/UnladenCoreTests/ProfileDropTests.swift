@@ -48,6 +48,24 @@ import Testing
         #expect(responses.warnings.allSatisfy { $0.code == .unsupportedByModel })
     }
 
+    @Test func glmTakesAnEffortFrom5_2On() throws {
+        func sent(_ model: String, _ api: APIProtocol, _ reasoning: WireReasoningConfig) throws -> (effort: JSONValue?, thinking: JSONValue?) {
+            let body = try JSONValue(parsing: try prepared("zai/" + model, preferring: api) { $0.reasoning = reasoning }.body)
+            return (api == .chatCompletions ? body["reasoning_effort"] : body["output_config"]?["effort"], body["thinking"])
+        }
+        for model in ["glm-5.3", "glm-5.3-flash"] {
+            #expect(try sent(model, .chatCompletions, WireReasoningConfig(effort: "medium")).effort == "high")
+            #expect(try sent(model, .chatCompletions, WireReasoningConfig(effort: "xhigh")).effort == "max")
+            #expect(try sent(model, .chatCompletions, WireReasoningConfig(effort: "none")).effort == "low")
+            #expect(try sent(model, .anthropicMessages, WireReasoningConfig(enabled: false)) == ("low", nil))
+        }
+        #expect(try sent("glm-5.3", .anthropicMessages, WireReasoningConfig(effort: "max", enabled: true)) == ("max", ["type": "adaptive"]))
+        #expect(try sent("glm-5.2", .chatCompletions, WireReasoningConfig(effort: "medium")).effort == "medium")
+        #expect(try sent("glm-5.2", .anthropicMessages, WireReasoningConfig(enabled: false)).thinking == ["type": "disabled"])
+        #expect(try sent("glm-5.1", .chatCompletions, WireReasoningConfig(effort: "high")).effort == nil)
+        #expect(try ProviderRegistry.builtIn.resolve("zai/glm-5.3").profile.chatToolStream == true)
+    }
+
     @Test func kimiK3IsSentNoSampling() throws {
         for api in [APIProtocol.chatCompletions, .anthropicMessages] {
             let prepared = try prepared("moonshot/kimi-k3", preferring: api) {
