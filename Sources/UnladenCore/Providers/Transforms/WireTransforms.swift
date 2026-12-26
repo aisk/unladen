@@ -733,6 +733,14 @@
             request.parallelToolCalls = nil
             warnings.append(WireWarning(.unsupportedByModel, "this model does not take tools", path: "tools"))
         }
+        if profile.supportsForcedToolChoice == false {
+            switch request.toolChoice {
+            case .required?, .function?:
+                request.toolChoice = .auto
+                warnings.append(WireWarning(.unsupportedByModel, "this model cannot be made to call a tool; sent as `auto`", path: "tool_choice"))
+            default: break
+            }
+        }
         // Images are content, not a parameter: dropping one stays a lossy
         // `dropped_content`, escalated by a strict policy.
         if profile.supportsImages == false {

@@ -17,6 +17,9 @@ public struct Profile: Hashable, Sendable {
     public var supportsReasoning: Bool?
     public var supportsTools: Bool?
     public var supportsImages: Bool?
+    /// `false`: the model refuses a `tool_choice` that forces a call (any
+    /// tool, or one by name; Claude 5.5 and later): it is sent as `auto`.
+    public var supportsForcedToolChoice: Bool?
     /// `false` is the same as listing `.temperature` in
     /// ``unsupportedParameters``.
     public var supportsTemperature: Bool?
@@ -117,6 +120,7 @@ public struct Profile: Hashable, Sendable {
         supportsReasoning: Bool? = nil,
         supportsTools: Bool? = nil,
         supportsImages: Bool? = nil,
+        supportsForcedToolChoice: Bool? = nil,
         supportsTemperature: Bool? = nil,
         unsupportedParameters: Set<SamplingParameter>? = nil,
         unsupportedParametersWhileReasoning: Set<SamplingParameter>? = nil,
@@ -145,6 +149,7 @@ public struct Profile: Hashable, Sendable {
         self.supportsReasoning = supportsReasoning
         self.supportsTools = supportsTools
         self.supportsImages = supportsImages
+        self.supportsForcedToolChoice = supportsForcedToolChoice
         self.supportsTemperature = supportsTemperature
         self.unsupportedParameters = unsupportedParameters
         self.unsupportedParametersWhileReasoning = unsupportedParametersWhileReasoning
@@ -181,6 +186,7 @@ public struct Profile: Hashable, Sendable {
             supportsReasoning: supportsReasoning ?? base.supportsReasoning,
             supportsTools: supportsTools ?? base.supportsTools,
             supportsImages: supportsImages ?? base.supportsImages,
+            supportsForcedToolChoice: supportsForcedToolChoice ?? base.supportsForcedToolChoice,
             supportsTemperature: supportsTemperature ?? base.supportsTemperature,
             unsupportedParameters: base.unsupportedParameters.map { $0.union(unsupportedParameters ?? []) } ?? unsupportedParameters,
             unsupportedParametersWhileReasoning: unsupportedParametersWhileReasoning ?? base.unsupportedParametersWhileReasoning,

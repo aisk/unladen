@@ -62,6 +62,24 @@ import Testing
         #expect(try thinking("anthropic/claude-sonnet-5", WireReasoningConfig(enabled: false)).0 == ["type": "disabled"])
     }
 
+    @Test func claudeThatCannotBeMadeToCallAToolIsLeftToChoose() throws {
+        func choice(_ model: String, _ choice: WireToolChoice) throws -> (JSONValue?, [WireWarning.Code]) {
+            let prepared = try prepared("anthropic/" + model) {
+                $0.tools = [.function(WireFunctionTool(name: "f"))]
+                $0.toolChoice = choice
+            }
+            return (try JSONValue(parsing: prepared.body)["tool_choice"], prepared.warnings.map(\.code))
+        }
+        for model in ["claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-5-5", "claude-sonnet-5-6", "claude-fable-5-1", "claude-fable-5-2"] {
+            #expect(try choice(model, .required) == (["type": "auto"], [.unsupportedByModel]), "\(model)")
+            #expect(try choice(model, .function("f")) == (["type": "auto"], [.unsupportedByModel]), "\(model)")
+            #expect(try choice(model, .none) == (["type": "none"], []), "\(model)")
+        }
+        for model in ["claude-opus-5", "claude-sonnet-5", "claude-haiku-5-5", "claude-fable-5"] {
+            #expect(try choice(model, .required) == (["type": "any"], []), "\(model)")
+        }
+    }
+
     @Test func currentClaudeIsAskedForAThinkingSummaryByOtherProtocols() throws {
         func thinking(_ reference: String, source: WireProtocol?, visible: Bool? = nil) throws -> JSONValue? {
             try JSONValue(parsing: try prepared(reference) {

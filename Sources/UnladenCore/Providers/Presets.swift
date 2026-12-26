@@ -103,8 +103,8 @@ public enum Presets {
         )
         // Claude 4.5 and 4.6 take a temperature or a top_p, not both.
         let either = Profile(temperatureOrTopP: true)
-        func latest(_ stays: ThinkingStaysOn?) -> Profile {
-            Profile(thinkingStaysOn: stays).merged(over: current).merged(over: claudeDefaults)
+        func latest(_ stays: ThinkingStaysOn?, forcesTools: Bool? = nil) -> Profile {
+            Profile(supportsForcedToolChoice: forcesTools, thinkingStaysOn: stays).merged(over: current).merged(over: claudeDefaults)
         }
         return [
             ModelRule(.prefix(prefix + "claude-"), claudeDefaults.merged(over: Profile(forcedProtocol: forced))),
@@ -117,16 +117,21 @@ public enum Presets {
             ModelRule(.prefix(prefix + "claude-sonnet-4-6"), either.merged(over: fourSix).merged(over: claudeDefaults)),
             ModelRule(.prefix(prefix + "claude-opus-4-7"), latest(nil)),
             ModelRule(.prefix(prefix + "claude-opus-4-8"), latest(nil)),
-            // From here on some refuse `thinking: disabled`.
+            // From here on some refuse `thinking: disabled`, and some a
+            // `tool_choice` that forces a call.
             ModelRule(.prefix(prefix + "claude-opus-5"), latest(.aboveHigh)),
-            ModelRule(.prefix(prefix + "claude-opus-5-5"), latest(.always)),
-            ModelRule(.prefix(prefix + "claude-opus-5-6"), latest(.always)),
+            ModelRule(.prefix(prefix + "claude-opus-5-5"), latest(.always, forcesTools: false)),
+            ModelRule(.prefix(prefix + "claude-opus-5-6"), latest(.always, forcesTools: false)),
             ModelRule(.prefix(prefix + "claude-sonnet-5"), latest(nil)),
-            ModelRule(.prefix(prefix + "claude-sonnet-5-5"), latest(.always)),
-            ModelRule(.prefix(prefix + "claude-sonnet-5-6"), latest(.always)),
+            ModelRule(.prefix(prefix + "claude-sonnet-5-5"), latest(.always, forcesTools: false)),
+            ModelRule(.prefix(prefix + "claude-sonnet-5-6"), latest(.always, forcesTools: false)),
             ModelRule(.prefix(prefix + "claude-haiku-5"), latest(.aboveHigh)),
             ModelRule(.prefix(prefix + "claude-fable-5"), latest(.always)),
+            ModelRule(.prefix(prefix + "claude-fable-5-1"), latest(.always, forcesTools: false)),
+            ModelRule(.prefix(prefix + "claude-fable-5-2"), latest(.always, forcesTools: false)),
             ModelRule(.prefix(prefix + "claude-mythos-5"), latest(.always)),
+            ModelRule(.prefix(prefix + "claude-mythos-5-1"), latest(.always, forcesTools: false)),
+            ModelRule(.prefix(prefix + "claude-mythos-5-2"), latest(.always, forcesTools: false)),
         ]
     }
 
