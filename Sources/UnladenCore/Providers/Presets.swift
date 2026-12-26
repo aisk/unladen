@@ -204,6 +204,8 @@ public enum Presets {
             ModelRule(.generation("gemini-3.", from: 7), levels(fromLow)),
             ModelRule(.prefix("gemini-4-hydrogen"), levels(fromLow + ["xhigh"])),
             ModelRule(.prefix("gemini-4-neon"), levels(fromLow + ["xhigh"])),
+            // Gemini 4 Helium: Google's own name for it has no number.
+            ModelRule(.prefix("gemini-helium"), levels(all + ["xhigh"])),
             // Names that follow the newest model.
             ModelRule(.prefix("gemini-flash-latest"), levels(fromLow)),
             ModelRule(.prefix("gemini-flash-lite-latest"), levels(all)),

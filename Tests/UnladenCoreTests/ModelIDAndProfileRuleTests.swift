@@ -244,6 +244,22 @@ private func rejectsModelID(_ body: () throws(ModelReferenceError) -> ResolvedMo
         #expect(try ProviderRegistry.builtIn.resolve("gemini/gemini-pro-latest").profile.reasoningControl == .thinkingLevel)
     }
 
+    @Test func geminiHeliumTakesAThinkingLevel() throws {
+        // Antigravity's, under its own name, stops at `high`.
+        for (reference, most) in [("gemini/gemini-helium", "XHIGH"), ("antigravity/gemini-4-helium", "HIGH")] {
+            let target = try ProviderRegistry.builtIn.resolve(reference)
+            var request = WireRequest(model: "x", messages: [WireMessage(role: .user, parts: [.text(WireText("Hi"))])])
+            for (asked, sent) in [("xhigh", most), ("medium", "MEDIUM"), ("none", "MINIMAL")] {
+                request.reasoning = WireReasoningConfig(effort: asked)
+                let prepared = try UpstreamCall(target: target, apiKey: "k", transport: MockTransport { _, _ in throw CancellationError() })
+                    .prepare(request, stream: false)
+                let config = try JSONValue(parsing: prepared.body)["generationConfig"]?["thinkingConfig"]
+                #expect(config?["thinkingLevel"]?.stringValue?.uppercased() == sent, "\(reference) \(asked)")
+                #expect(config?["thinkingBudget"] == nil)
+            }
+        }
+    }
+
     @Test func grokEffortByModel() throws {
         func profile(_ model: String) throws -> Profile { try ProviderRegistry.builtIn.resolve("xai/" + model).profile }
         #expect(try profile("grok-4").reasoningControl == .uncontrolled)
