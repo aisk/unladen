@@ -23,3 +23,26 @@ jobs:
           restore-keys: swiftpm-${{ runner.os }}-
       - run: swift build --build-tests
       - run: swift test --skip-build
+
+  test-macos:
+    name: Test (macOS, Xcode 27)
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: .build
+          key: swiftpm-${{ runner.os }}-${{ hashFiles('Package.resolved') }}
+          restore-keys: swiftpm-${{ runner.os }}-
+      - run: swift --version
+      - run: swift build --build-tests
+      - run: swift test --skip-build
+
+  # Only the library is meant for iOS, so the server's schemes are left out.
+  build-ios:
+    name: Build the library (iOS, Xcode 27)
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v7
+      - run: xcodebuild -list
+      - run: xcodebuild build -scheme Unladen -destination 'generic/platform=iOS'
