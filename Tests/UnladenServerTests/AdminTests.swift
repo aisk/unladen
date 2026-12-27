@@ -479,15 +479,19 @@ private let environment: @Sendable (String) -> String? = { $0 == "DEEPSEEK_KEY" 
     }
 
     @Test func aFileThatCannotBeWrittenLeavesATokenForTheRun() throws {
-        let outcome = FirstStart.create(at: "/proc/unladen-\(UUID().uuidString)/config.jsonc")
+        // A file where a directory is needed.
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("unladen-\(UUID().uuidString)").path
+        try Data().write(to: URL(fileURLWithPath: file))
+        defer { try? FileManager.default.removeItem(atPath: file) }
+        let outcome = FirstStart.create(at: file + "/unladen/config.jsonc")
         #expect(outcome.path == nil && outcome.clientKey == nil)
-        #expect(outcome.problem?.hasPrefix("cannot create /proc/") == true)
+        #expect(outcome.problem?.hasPrefix("cannot create \(file)/unladen") == true)
         #expect(FirstStart.create(at: nil).path == nil)
 
         var overrides = ConfigOverrides()
         overrides.panelToken = outcome.panelToken
         #expect(try ConfigFile.parse("", overrides: overrides) { _ in nil }.gateway.adminToken == outcome.panelToken)
-        let file = #"{ "panel": { "token": "\#(adminToken)" } }"#
-        #expect(try ConfigFile.parse(file, overrides: overrides) { _ in nil }.gateway.adminToken == adminToken)
+        let config = #"{ "panel": { "token": "\#(adminToken)" } }"#
+        #expect(try ConfigFile.parse(config, overrides: overrides) { _ in nil }.gateway.adminToken == adminToken)
     }
 }
