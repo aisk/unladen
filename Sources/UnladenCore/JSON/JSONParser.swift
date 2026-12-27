@@ -220,12 +220,27 @@ private struct Parser {
         return bytes[position]
     }
 
+    // `parseValue`, `parseArray` and `parseObject` call each other once per
+    // level of nesting. Everything else they need is in functions of its own,
+    // which keeps their stack frames small: in a debug build, `maxDepth`
+    // levels must fit the 512 KiB stack of a thread on Apple platforms.
+
     mutating func parseValue() throws(JSONParseError) -> JSONValue {
+        switch try startValue() {
+        case ASCII.openBrace: return try parseObject()
+        case ASCII.openBracket: return try parseArray()
+        case let byte: return try parseScalar(byte)
+        }
+    }
+
+    mutating func startValue() throws(JSONParseError) -> UInt8 {
         let byte = try peek()
         if offsets != nil { offsets![path] = position }
+        return byte
+    }
+
+    mutating func parseScalar(_ byte: UInt8) throws(JSONParseError) -> JSONValue {
         switch byte {
-        case ASCII.openBrace: return .object(try parseObject())
-        case ASCII.openBracket: return .array(try parseArray())
         case ASCII.quote: return .string(try parseString())
         case ASCII.minus, ASCII.zero...ASCII.nine: return .number(try parseNumber())
         case UInt8(ascii: "t"): try expectLiteral("true"); return .bool(true)
@@ -244,90 +259,88 @@ private struct Parser {
         }
     }
 
-    mutating func enterContainer() throws(JSONParseError) {
-        depth += 1
-        guard depth <= options.maxDepth else { throw error(.nestingTooDeep(limit: options.maxDepth)) }
+    mutating func parseArray() throws(JSONParseError) -> JSONValue {
+        var elements: [JSONValue] = []
+        guard try enterContainer(closedBy: ASCII.closeBracket) else { return .array(elements) }
+        repeat {
+            try startElement(elements.count)
+            elements.append(try parseValue())
+        } while try continueContainer(closedBy: ASCII.closeBracket)
+        return .array(elements)
     }
 
-    mutating func parseArray() throws(JSONParseError) -> [JSONValue] {
-        try enterContainer()
-        position += 1 // [
-        var elements: [JSONValue] = []
+    mutating func parseObject() throws(JSONParseError) -> JSONValue {
+        var object = JSONObject()
+        guard try enterContainer(closedBy: ASCII.closeBrace) else { return .object(object) }
+        repeat {
+            let (key, offset) = try parseKey()
+            try insert(try parseValue(), forKey: key, at: offset, into: &object)
+        } while try continueContainer(closedBy: ASCII.closeBrace)
+        return .object(object)
+    }
+
+    /// Consumes the opening bracket. `false` if the container is empty, and
+    /// then its closing bracket is consumed too.
+    mutating func enterContainer(closedBy close: UInt8) throws(JSONParseError) -> Bool {
+        depth += 1
+        guard depth <= options.maxDepth else { throw error(.nestingTooDeep(limit: options.maxDepth)) }
+        position += 1
         try skipWhitespace()
-        if try peek() == ASCII.closeBracket {
-            position += 1
-            depth -= 1
-            return elements
-        }
-        while true {
+        guard try peek() == close else { return true }
+        position += 1
+        depth -= 1
+        return false
+    }
+
+    /// Consumes what follows a value in a container. `false` if that was the
+    /// closing bracket.
+    mutating func continueContainer(closedBy close: UInt8) throws(JSONParseError) -> Bool {
+        if offsets != nil { path.removeLast() }
+        try skipWhitespace()
+        let byte = try peek()
+        position += 1
+        if byte == ASCII.comma {
+            guard options.allowsTrailingCommas else { return true }
             try skipWhitespace()
-            if offsets != nil { path.append(String(elements.count)) }
-            elements.append(try parseValue())
-            if offsets != nil { path.removeLast() }
-            try skipWhitespace()
-            let byte = try peek()
+            guard try peek() == close else { return true }
             position += 1
-            if byte == ASCII.comma {
-                if options.allowsTrailingCommas {
-                    try skipWhitespace()
-                    if try peek() == ASCII.closeBracket { position += 1; break }
-                }
-                continue
-            }
-            if byte == ASCII.closeBracket { break }
+        } else if byte != close {
             throw error(.unexpectedByte(byte), at: position - 1)
         }
         depth -= 1
-        return elements
+        return false
     }
 
-    mutating func parseObject() throws(JSONParseError) -> JSONObject {
-        try enterContainer()
-        position += 1 // {
-        var object = JSONObject()
+    mutating func startElement(_ index: Int) throws(JSONParseError) {
         try skipWhitespace()
-        if try peek() == ASCII.closeBrace {
-            position += 1
-            depth -= 1
-            return object
+        if offsets != nil { path.append(String(index)) }
+    }
+
+    /// Parses a key and its colon, up to the value. Returns where the key
+    /// starts as well.
+    mutating func parseKey() throws(JSONParseError) -> (key: String, offset: Int) {
+        try skipWhitespace()
+        let offset = position
+        let byte = try peek()
+        guard byte == ASCII.quote else { throw error(.unexpectedByte(byte)) }
+        let key = try parseString()
+        try skipWhitespace()
+        let colon = try peek()
+        guard colon == ASCII.colon else { throw error(.unexpectedByte(colon)) }
+        position += 1
+        try skipWhitespace()
+        if offsets != nil { path.append(key) }
+        return (key, offset)
+    }
+
+    func insert(
+        _ value: JSONValue, forKey key: String, at offset: Int, into object: inout JSONObject,
+    ) throws(JSONParseError) {
+        guard let existing = object.index(forKey: key) else { return object.appendUnique(key, value) }
+        switch options.duplicateKeys {
+        case .lastValueWins: object.replaceValue(at: existing, with: value)
+        case .reject: throw error(.duplicateKey(key), at: offset)
         }
-        while true {
-            try skipWhitespace()
-            let keyOffset = position
-            let byte = try peek()
-            guard byte == ASCII.quote else { throw error(.unexpectedByte(byte)) }
-            let key = try parseString()
-            try skipWhitespace()
-            let colon = try peek()
-            guard colon == ASCII.colon else { throw error(.unexpectedByte(colon)) }
-            position += 1
-            try skipWhitespace()
-            if offsets != nil { path.append(key) }
-            let value = try parseValue()
-            if offsets != nil { path.removeLast() }
-            if let existing = object.index(forKey: key) {
-                switch options.duplicateKeys {
-                case .lastValueWins: object.replaceValue(at: existing, with: value)
-                case .reject: throw error(.duplicateKey(key), at: keyOffset)
-                }
-            } else {
-                object.appendUnique(key, value)
-            }
-            try skipWhitespace()
-            let separator = try peek()
-            position += 1
-            if separator == ASCII.comma {
-                if options.allowsTrailingCommas {
-                    try skipWhitespace()
-                    if try peek() == ASCII.closeBrace { position += 1; break }
-                }
-                continue
-            }
-            if separator == ASCII.closeBrace { break }
-            throw error(.unexpectedByte(separator), at: position - 1)
-        }
-        depth -= 1
-        return object
     }
 
     mutating func parseNumber() throws(JSONParseError) -> JSONNumber {

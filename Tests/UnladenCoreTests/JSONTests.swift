@@ -208,6 +208,8 @@ private func parseError(_ text: String) -> JSONParseError? {
     @Test func nestingDepthIsLimited() throws {
         let ok = String(repeating: "[", count: 256) + String(repeating: "]", count: 256)
         #expect(try JSONValue(parsing: ok).encoded().count == 512)
+        let objects = String(repeating: #"{"a":"#, count: 256) + "1" + String(repeating: "}", count: 256)
+        #expect(try JSONValue(parsing: objects).encoded() == Array(objects.utf8))
         let tooDeep = String(repeating: "[", count: 257) + String(repeating: "]", count: 257)
         #expect(parseError(tooDeep) == JSONParseError(.nestingTooDeep(limit: 256), offset: 256))
         let options = JSONParser.Options(maxDepth: 2)
