@@ -88,7 +88,7 @@ Unladen needs Swift 6.4 or later. Add it to `Package.swift`.
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/aisk/unladen.git", branch: "main"),
+    .package(url: "https://github.com/aisk/unladen.git", .upToNextMinor(from: "0.2.0")),
 ],
 targets: [
     .target(name: "MyApp", dependencies: [

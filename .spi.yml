@@ -1,0 +1,13 @@
+version: 1
+builder:
+  configs:
+    - documentation_targets: [Unladen, UnladenCore, UnladenAsyncHTTPClient]
+    # Only the library is meant for these platforms, not the server.
+    - platform: ios
+      scheme: Unladen
+    - platform: tvos
+      scheme: Unladen
+    - platform: watchos
+      scheme: Unladen
+    - platform: visionos
+      scheme: Unladen
